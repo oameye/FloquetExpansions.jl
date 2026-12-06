@@ -16,7 +16,7 @@ SecondQuantizedAlgebra = {rev = "main", url = "https://github.com/qojulia/Second
 
 [compat]
 LinearAlgebra = "1"
-Nemo = "0.56, 0.57"
+Nemo = "0.56, 0.57, 0.58"
 Reexport = "1.2"
 SciMLPublic = "1"
 SecondQuantizedAlgebra = "0.14"
