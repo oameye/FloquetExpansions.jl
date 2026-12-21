@@ -130,12 +130,16 @@ arithmetic in three steps:
    already be positive semidefinite, and positivity then forces the rows over its kernel to
    vanish. These linear constraints are imposed until none remain. An indefinite untouched block
    proves that the family admits no solution.
-2. **Canonical section.** Within the constrained affine family the least-squares point in the frame
-   metric, of minimum gauge norm, is taken. If it is not positive semidefinite, rows of ``P_n`` are
-   cancelled in frame order wherever the constraints stay consistent.
+2. **Canonical section and PSD lift.** Within the constrained affine family the least-squares
+   point in the frame metric, of minimum gauge norm, is taken. If it is not positive semidefinite,
+   rows of ``P_n`` are cancelled in frame order wherever the constraints stay consistent. If free
+   directions still remain and the cancelled section is not positive semidefinite, an exact
+   Gershgorin positive-definite direction lift is attempted (for both rational and symbolic
+   coefficients), followed for rational coefficients by an interior-point search whose rounded
+   rational coordinates are accepted only when certified by step 3.
 3. **Certificate.** An exact rate-weighted ``LDL^\dagger`` factorization certifies
-   ``P_n=\sum_j\gamma_j l_j l_j^\dagger`` with rational rates and no square roots. Its columns are
-   the newborn amplitudes.
+   ``P_n=\sum_j\gamma_j l_j l_j^\dagger`` with rational or rational-function rates and no square
+   roots. Its columns are the newborn amplitudes.
 
 The solution of the dark equation is not unique. The canonical section fixes one representative
 given the frame order, and the spectrum through the retained order does not depend on the choice.
@@ -150,7 +154,53 @@ the van Vleck coefficients through ``\epsilon^3``. At ``\epsilon^4`` a static ga
 a channel ``a^2-2a^\dagger a`` is born.
 
 A static gauge of low polynomial degree need not exist at every order. For the same Kerr
-oscillator the dark equation at ``\epsilon^6`` has no solution in any family of degree at most
-three, so the normal form is available through ``\epsilon^5`` only. Such an obstruction is reported rather than approximated.
+oscillator the dark equation at ``\epsilon^6`` has no solution in any polynomial family of degree
+at most three.
+
+## Terminal isospectral gauge
+
+When no polynomial static gauge exists at the last retained order ``N``, a formal (non-polynomial)
+static gauge ``\mathcal S_N`` solving ``[\mathcal L_0, \mathcal S_N] = \Delta_N`` still leaves the
+effective generator GKSL and preserves the van Vleck spectrum through ``\epsilon^N``, provided the
+defect ``\Delta_N = \mathcal E_N - \widehat{\mathcal V}_N`` lies in
+``\operatorname{Ran}(\operatorname{ad}_{\mathcal L_0})``.
+
+For a single bosonic mode whose period-averaged generator is a number-diagonal ladder plus
+multi-photon loss,
+
+```math
+\mathcal L_0[\rho]
+= \mathcal L_0^{\mathrm{diag}}[\rho] + \sum_{p \ge 1} \kappa_p\, a^p \rho (a^\dagger)^p,
+\qquad
+\mathcal L_0^{\mathrm{diag}}(|m\rangle\langle m'|) = \lambda(m, m') |m\rangle\langle m'|,
+```
+
+with ``\kappa_1 > 0`` and ``\kappa_p > 0``, the biorthogonal eigenvectors ``R_{m,m'}`` and
+``L_{m,m'}`` of ``\mathcal L_0`` factor out exact falling and rising factorials of ``(m, m')``.
+The first-order eigenvalue shift
+
+```math
+\ell_{m,m'}(\Delta_N) = \langle L_{m,m'}, \Delta_N(R_{m,m'}) \rangle
+= \frac{P_{\Delta_N}(m, m')}{Q(m, m')}
+```
+
+is therefore an exact bivariate rational function of ``(m, m')`` across the entire Fock lattice
+``\mathbb Z_{\ge 0}^2``. Setting every monomial coefficient of the numerator polynomial
+``P_{\Delta_N}(m, m')`` to zero enforces ``\ell_{m,m'}(\Delta_N) = 0`` identically for all
+``(m, m') \in \mathbb Z_{\ge 0}^2``, over both rational and symbolic parameters.
+
+Together with a global non-resonance certificate ensuring ``\lambda(m, m') \neq \lambda(n, n')``
+between all Fock levels coupled by ``\Delta_N`` (for a quadratic Kerr oscillator with single-photon
+loss, ``c_1 + c_2 S \neq 0`` for every integer ``S \ge 1``), vanishing of ``P_{\Delta_N}`` proves
+``\Delta_N \in \operatorname{Ran}(\operatorname{ad}_{\mathcal L_0})`` formally. For the driven Kerr
+oscillator with loss at ``\epsilon^6``, this yields two exact newborn channels, heating
+``\mathcal D[a^\dagger]`` at rate ``F^4 \kappa \chi^2 / (8 \omega^6)`` and two-photon dephasing
+``\mathcal D[a^{\dagger 2} a^2]`` at rate ``72 F^2 \kappa \chi^4 / \omega^6``, while matching the
+Floquet quasienergies through ``\epsilon^6``. Because the corresponding static generator
+``\mathcal S_N`` is non-polynomial, no finite polynomial micromotion is defined at the terminal
+order ``N``.
+
+Any obstruction where neither a polynomial static gauge nor a certified terminal isospectral gauge
+exists is reported rather than approximated.
 
 See [Floquet expansion](@ref) for the user workflow.

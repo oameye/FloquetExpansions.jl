@@ -161,7 +161,7 @@ end
     hamiltonian_action(H) + loss, ω, t, GKSLNormalForm(), 0
   )
   @test_throws "no static gauge of polynomial degree" floquet_expansion(
-    hamiltonian_action(H) + loss, ω, t, GKSLNormalForm(), 7
+    hamiltonian_action(H) + loss, ω, t, GKSLNormalForm(), 8
   )
   @test_throws "floating-point" floquet_expansion(
     hamiltonian_action(H + 0.4 * (a + a') * cos(ω * t)) + loss, ω, t, GKSLNormalForm(), 3

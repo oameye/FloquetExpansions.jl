@@ -127,3 +127,42 @@ end
   @test P == copied
   @test newborn * Diagonal(Q.(weights)) * newborn' == P
 end
+
+@testset "exact static slot finds certified PSD lifts beyond canonical cancellation" begin
+  G = Matrix{Q}(I, 2, 2)
+  Γ = Matrix{R}(I, 1, 1)
+  zero2 = zeros(Q, 2, 2)
+  empty_active = zeros(Q, 2, 0)
+
+  offdiag = FE.native_exact_static_solve(
+    Q[0 1; 1 0], zero2, empty_active, R[], [Q[1 0; 0 1]], G, Γ
+  )
+  @test offdiag.coordinates == R[1]
+  @test FE.exact_is_psd(offdiag.dark_residual, R)
+  @test offdiag.dark_residual == Q[1 1; 1 1]
+
+  PS = FE.ParameterScalar
+  CS = Complex{PS}
+  p1 = FE.parameter_variable(1)
+  symbolic = FE.native_exact_static_solve(
+    CS[0 p1; p1 0],
+    FE.exact_zeros(CS, 2, 2),
+    FE.exact_zeros(CS, 2, 0),
+    PS[],
+    [CS[p1 0; 0 p1]],
+    Matrix{CS}(I, 2, 2),
+    Matrix{PS}(I, 1, 1),
+  )
+  @test symbolic.coordinates == PS[1]
+  @test FE.exact_is_psd(symbolic.dark_residual, PS)
+
+  indefinite_direction = FE.native_exact_static_solve(
+    Q[10 1; 1 -2], zero2, empty_active, R[], [Q[-1 0; 0 1]], G, Γ
+  )
+  @test FE.exact_is_psd(indefinite_direction.dark_residual, R)
+  @test 2 < indefinite_direction.coordinates[1] < 10
+
+  @test_throws FE.NativePositivityError FE.native_exact_static_solve(
+    Q[-1 0; 0 -1], zero2, empty_active, R[], [Q[-1 0; 0 1]], G, Γ
+  )
+end

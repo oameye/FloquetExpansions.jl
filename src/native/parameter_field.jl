@@ -82,6 +82,35 @@ function parameter_sign(a::ParameterScalar)
   return definite_sign(numerator(a.value), a) * definite_sign(denominator(a.value), a)
 end
 
+function exact_scalar_majorant(a::ParameterScalar)
+  iszero(a) && return zero(ParameterScalar)
+  num = numerator(a.value)
+  den = denominator(a.value)
+  s = try
+    definite_sign(den, a)
+  catch error
+    error isa ParameterSignError || rethrow()
+    return one(ParameterScalar)
+  end
+  ring = parameter_ring()
+  builder = Nemo.MPolyBuildCtx(ring)
+  for (c, exps) in zip(Nemo.coefficients(num), Nemo.exponent_vectors(num))
+    Nemo.push_term!(builder, abs(c), exps)
+  end
+  abs_num = Nemo.finish(builder)
+  return ParameterScalar(parameter_field()(abs_num) // parameter_field()(s * den))
+end
+
+function certify_kerr_ratio_nonresonant(c1::ParameterScalar, c2::ParameterScalar)
+  exact_definitely_positive(c1 / c2) && return true
+  return throw(
+    TerminalGaugeUnsupported(
+      "global non-resonance cannot be certified across the sign region because the linear " *
+      "and Kerr terms do not have the same sign",
+    ),
+  )
+end
+
 Base.:<(a::ParameterScalar, b::ParameterScalar) = parameter_sign(b - a) > 0
 
 function Base.inv(z::Complex{ParameterScalar})

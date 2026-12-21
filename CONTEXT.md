@@ -48,6 +48,10 @@ The convention fixing the free integration constant of the micromotion generator
 The gauge whose micromotion is the van Vleck micromotion followed by a static similarity ``W = e^{S}``, with the order-``n`` static gauge ``S_n`` fixed by a normal-form condition on the dark Kossakowski quotient so that every truncation of the effective generator is of GKSL form. It has the van Vleck spectrum through the retained order and equals the van Vleck gauge wherever every ``S_n`` vanishes. Selected by `GKSLNormalForm`.
 _Avoid_: calling it a van Vleck expansion or a positive completion; it changes the retained coefficients, and completion never does.
 
+**Terminal isospectral gauge**:
+The formal static gauge used at the last retained order of `GKSLNormalForm` when no polynomial static gauge exists on a non-resonant single-mode bosonic ladder. It adds a GKSL defect whose exact bivariate polynomial spectral invariant vanishes identically across the Fock lattice, preserving the van Vleck spectrum through the retained order while keeping the finite effective generator GKSL; its static micromotion generator has no finite polynomial representation, so `micromotion` is available only through the previous order.
+_Avoid_: calling the omitted static micromotion zero or treating the terminal defect as a polynomial static similarity.
+
 **Sign region**:
 The orthant of symbolic parameters in which a GKSL normal form with symbolic coefficients holds: the drive frequency and every parameter positive, except those declared negative. Every sign decision of the construction must be fixed throughout it.
 

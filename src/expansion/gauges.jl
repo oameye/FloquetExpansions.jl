@@ -127,8 +127,13 @@ continuity.
   write `4 // 5` rather than `0.8`. A symbolic coefficient must be a polynomial with integer
   powers of its parameters.
 - `order` must be at least `1`.
-- An order with no static gauge of polynomial degree at most three throws an `ArgumentError`;
-  lower the requested order.
+- An order with no static gauge of polynomial degree at most three is solved at the last
+  retained order by a formal terminal isospectral gauge whenever the averaged generator is
+  a globally non-resonant single-mode bosonic ladder with positive one-photon loss (and
+  optional multi-photon loss). In that case the effective generator, channels, and spectrum
+  through `order - 1` remain exact and of GKSL form, while `micromotion` is available only
+  for orders `1:(order - 2)` because the terminal static gauge has no finite polynomial
+  representation. Any other obstruction throws an `ArgumentError`; lower the requested order.
 - [`positive_completion`](@ref) throws on the result, which is already of GKSL form.
 
 # References

@@ -6,6 +6,11 @@ struct NativeRecurrence{X,O,T}
   H::Vector{O}
   kick::Vector{Harmonics{X}}
   channels::Vector{GradedChannel{T}}
+  formal_terminal::Bool
+end
+
+function NativeRecurrence(E, S, H, kick, channels)
+  return NativeRecurrence(E, S, H, kick, channels, false)
 end
 
 function harmonic_combine(A::Harmonics{X}, B::Harmonics{X}, α::Number, β::Number) where {X}
@@ -231,13 +236,16 @@ struct VanVleckSlot end
 static_slot!(::VanVleckSlot, ::Int, Vhat) = (Vhat, zero(Vhat))
 check_slot(::VanVleckSlot, average, E) = true
 
-struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
+mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
   representation::P
   families::F
   L0::X
   H::Vector{O}
   channels::Vector{GradedChannel{T}}
   dimension::Int
+  last_order::Int
+  formal_terminal::Bool
+  terminal_defect::X
 end
 
 function static_slot!(slot::GKSLSlot, order::Int, Vhat)
@@ -245,9 +253,21 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
   known = known_gram(channels, order, dimension)
   indices, active = active_channels(channels, order, dimension)
   rates = active_weights(channels, indices)
-  step = native_static_step(
-    representation, slot.families, slot.L0, Vhat, known, active, rates
+  step = native_order_step(
+    representation,
+    slot.families,
+    slot.L0,
+    Vhat,
+    known,
+    active,
+    rates,
+    order,
+    slot.last_order,
   )
+  if step.formal
+    slot.formal_terminal = true
+    slot.terminal_defect = step.defect
+  end
   push!(slot.H, step.H)
   accept_native_step!(channels, indices, step, order)
   check_native_coefficient(representation, step.E, channels, order, dimension)
@@ -255,7 +275,8 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
 end
 
 function check_slot(slot::GKSLSlot, average, E)
-  native_matches(slot.representation, average, E) || throw(
+  target = slot.formal_terminal ? average + slot.terminal_defect : average
+  native_matches(slot.representation, target, E) || throw(
     ArgumentError("HD accepted static slot does not reproduce the retained coefficient")
   )
   return true
@@ -341,7 +362,7 @@ function native_recurrence(
   H = [native_hamiltonian(representation, L0)]
   N == 0 && return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels)
   families = native_gauge_families(representation, L0)
-  slot = GKSLSlot(representation, families, L0, H, channels, dimension)
+  slot = GKSLSlot(representation, families, L0, H, channels, dimension, N, false, zero(L0))
   E, S, kick = floquet_recurrence(algorithm, L, N, slot)
-  return NativeRecurrence(E, S, H, kick, channels)
+  return NativeRecurrence(E, S, H, kick, channels, slot.formal_terminal)
 end

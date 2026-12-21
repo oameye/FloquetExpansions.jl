@@ -267,7 +267,11 @@ Return the retained micromotion generator as harmonics. With `n` in
 scaling. The micromotion series has no order-0 contribution.
 
 Evaluate the result at symbolic time `t` with `micromotion(expansion)(t)`. Positive completion
-leaves the retained micromotion unchanged.
+leaves the retained micromotion unchanged. When a [`GKSLNormalForm`](@ref) expansion uses a
+formal terminal isospectral gauge at its last retained order `N = order(expansion) - 1`, the
+order-`N` static generator has no finite polynomial representation; `micromotion(expansion, n)`
+remains available for `1 <= n <= N - 1`, while `micromotion(expansion)` and
+`micromotion(expansion, N)` throw an `ArgumentError`.
 
 See also [`effective_generator`](@ref), [`effective_component`](@ref), [`VanVleck`](@ref).
 """

@@ -10,6 +10,7 @@ struct NativeRealization{F<:JumpBasis,X} <: Completion
   factorization::X
   hamiltonian::SQA.QAdd
   generator::SQA.SuperOperator
+  formal_terminal::Bool
 end
 
 function lift_harmonics(lift::CoefficientLift, harmonics::Dict, wd::Symbolics.Num)
@@ -223,7 +224,9 @@ function native_floquet_expansion(
   lift = CoefficientLift(data.lowering, coefficients)
   effective = SQA.SuperOperator[lift_superoperator(lift, E) for E in data.recurrence.E]
   harmonics = native_micromotion_harmonics(data, gauge.algorithm, N)
-  micromotion = [lift_harmonics(lift, X, wd) for X in harmonics]
+  formal_terminal = data.recurrence.formal_terminal
+  polynomial_orders = formal_terminal ? (N - 1) : N
+  micromotion = [lift_harmonics(lift, harmonics[n], wd) for n in 1:polynomial_orders]
   H = native_hamiltonian_series(data, lift, wd)
   jumps = native_channels(data, lift, wd, N)
   support = native_support(data)
@@ -241,10 +244,48 @@ function native_floquet_expansion(
     data,
     H,
     finite,
+    formal_terminal,
   )
   return FloquetExpansion(
     generator, micromotion, effective, gauge, order, realization, provenance
   )
+end
+
+function micromotion(
+  expansion::FloquetExpansion{G,P,E,C,R}
+) where {G,P<:PeriodicGenerator,E,C<:NativeRealization,R}
+  if getfield(expansion, :completion).formal_terminal
+    N = expansion.order - 1
+    throw(
+      ArgumentError(
+        "order $N of the GKSL normal form uses a formal terminal static gauge that has " *
+        "no polynomial micromotion representation; read lower orders with " *
+        "micromotion(expansion, n) for 1 <= n <= $(N - 1)",
+      ),
+    )
+  end
+  result = zero(expansion.generator)
+  for (order, component) in enumerate(expansion.micromotion_components)
+    result = result + reattach(component, order)
+  end
+  return result
+end
+
+function micromotion(
+  expansion::FloquetExpansion{G,P,E,C,R}, n::Int
+) where {G,P<:PeriodicGenerator,E,C<:NativeRealization,R}
+  1 <= n < expansion.order ||
+    throw(ArgumentError("order $(n) is outside 1:$(expansion.order - 1)"))
+  if getfield(expansion, :completion).formal_terminal && n == expansion.order - 1
+    throw(
+      ArgumentError(
+        "order $n of the GKSL normal form uses a formal terminal static gauge that has " *
+        "no polynomial micromotion representation; read lower orders with " *
+        "micromotion(expansion, k) for 1 <= k <= $(n - 1)",
+      ),
+    )
+  end
+  return SQA.simplify(reattach(expansion.micromotion_components[n], n))
 end
 
 function floquet_expansion_impl(

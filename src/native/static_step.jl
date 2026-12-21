@@ -9,6 +9,12 @@ struct NativeStaticStep{X,O,S}
   S::X
   H::O
   solution::S
+  formal::Bool
+  defect::X
+end
+
+function NativeStaticStep(E, S, H, solution)
+  return NativeStaticStep(E, S, H, solution, false, zero(E))
 end
 
 native_commutator(A, B) = A * B - B * A
