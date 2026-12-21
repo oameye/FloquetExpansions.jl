@@ -17,10 +17,10 @@ end
   @variables ω_bf::Real
   generator = PeriodicGenerator(Dict(0 => 1 * σz, 1 => 1 * σx, -1 => 1 * σx), ω_bf)
 
-  JET.@test_opt target_modules=(FloquetExpansions,) floquet_expansion(
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     generator, VanVleck(), 3
   )
-  JET.@test_opt target_modules=(FloquetExpansions,) floquet_expansion(
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     generator, VanVleck(; algorithm=BlochFeshbach()), 3
   )
 
@@ -32,10 +32,10 @@ end
     ),
     ω_bf,
   )
-  JET.@test_opt target_modules=(FloquetExpansions,) floquet_expansion(
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     liouvillian_generator, VanVleck(), 2
   )
-  JET.@test_opt target_modules=(FloquetExpansions,) floquet_expansion(
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     liouvillian_generator, VanVleck(; algorithm=BlochFeshbach()), 2
   )
 end
@@ -48,7 +48,7 @@ end
   gram_generator = SQA.SuperOperator(dissipator(a + a^2) + dissipator(a + im * a^2))
   gram_expansion = floquet_expansion(gram_generator, ω, t, VanVleck(), 1)
 
-  JET.@test_opt target_modules=(FloquetExpansions,) positive_completion(
+  JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
     gram_expansion, Gram(), gram_frame
   )
 
@@ -61,18 +61,18 @@ end
     hamiltonian_action(cos(ω * t) * σx) + dissipator(σz), ω, t, VanVleck(), 3
   )
 
-  JET.@test_opt target_modules=(FloquetExpansions,) positive_completion(
+  JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
     recursive_expansion, Gram(), recursive_frame
   )
 
   spectral_frame = JumpBasis(σz, σy)
-  JET.@test_opt target_modules=(FloquetExpansions,) positive_completion(
+  JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
     recursive_expansion, Spectral(), spectral_frame
   )
 
   completion = positive_completion(gram_expansion, Gram(), gram_frame)
-  JET.@test_opt target_modules=(FloquetExpansions,) hamiltonian(completion)
-  JET.@test_opt target_modules=(FloquetExpansions,) kossakowski_component(completion, 0)
+  JET.@test_opt target_modules = (FloquetExpansions,) hamiltonian(completion)
+  JET.@test_opt target_modules = (FloquetExpansions,) kossakowski_component(completion, 0)
 end
 
 @testset "native graded channel optimizer stability" begin
@@ -81,16 +81,16 @@ end
     FloquetExpansions.GradedChannel{T}(0, [T[1, 0, 0], T[0, 1, 0], T[0, 0, 1]]),
     FloquetExpansions.GradedChannel{T}(1, [T[0, 1, 1]]),
   ]
-  JET.@test_opt target_modules=(FloquetExpansions,) FloquetExpansions.active_channels(
+  JET.@test_opt target_modules = (FloquetExpansions,) FloquetExpansions.active_channels(
     channels, 2, 3
   )
-  JET.@test_opt target_modules=(FloquetExpansions,) FloquetExpansions.known_gram(
+  JET.@test_opt target_modules = (FloquetExpansions,) FloquetExpansions.known_gram(
     channels, 2, 3
   )
-  JET.@test_opt target_modules=(FloquetExpansions,) FloquetExpansions.gram_coefficient(
+  JET.@test_opt target_modules = (FloquetExpansions,) FloquetExpansions.gram_coefficient(
     channels, 2, 3
   )
-  JET.@test_opt target_modules=(FloquetExpansions,) FloquetExpansions.store_births!(
+  JET.@test_opt target_modules = (FloquetExpansions,) FloquetExpansions.store_births!(
     copy(channels), zeros(T, 3, 1), T[1], 2
   )
 end
