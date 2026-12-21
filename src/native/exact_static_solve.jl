@@ -1549,7 +1549,7 @@ function exact_certify_exposing_subspace(
     push!(basis_S, Er, Ei)
   end
   nb = length(basis_S)
-  constraints = Matrix{T}[P_sub; F_subs...]
+  constraints = Matrix{T}[P_sub, F_subs...]
   A = exact_zeros(R, length(constraints), nb)
   for (r, C) in pairs(constraints)
     entries = exact_nonzeros(C)

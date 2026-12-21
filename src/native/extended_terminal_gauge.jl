@@ -3,6 +3,7 @@ struct ExactThermalLadder{T,R}
   χ::R
   κ_down::R
   κ_up::R
+  γ_phi::R
   Δ_q::Vector{T}
   β_q::Vector{T}
 end
@@ -128,22 +129,27 @@ function extract_thermal_ladder(
   n = length(representation.frame)
   idx_a = get(representation.index, Monomial([0, 1]), 0)
   idx_ad = get(representation.index, Monomial([1, 0]), 0)
+  idx_n = get(representation.index, Monomial([1, 1]), 0)
   (idx_a > 0 && idx_ad > 0) ||
     throw(TerminalGaugeUnsupported("thermal Kerr gauge requires a and a† in the frame"))
   for j in 1:n, i in 1:n
     iszero(C0[i, j]) && continue
-    (i == j && (i == idx_a || i == idx_ad)) || throw(
+    (i == j && (i == idx_a || i == idx_ad || (idx_n > 0 && i == idx_n))) || throw(
       TerminalGaugeUnsupported(
-        "thermal Kerr gauge requires pure one-photon loss and thermal pumping only"
+        "thermal Kerr gauge requires one-photon loss, thermal pumping, and optional pure dephasing only",
       ),
     )
   end
   κ_down_c = C0[idx_a, idx_a]
   κ_up_c = C0[idx_ad, idx_ad]
-  (iszero(imag(κ_down_c)) && iszero(imag(κ_up_c))) ||
+  γ_phi_c = idx_n > 0 ? C0[idx_n, idx_n] : zero(T)
+  (iszero(imag(κ_down_c)) && iszero(imag(κ_up_c)) && iszero(imag(γ_phi_c))) ||
     throw(TerminalGaugeUnsupported("thermal bath rates must be real"))
   κ_down = real(κ_down_c)
   κ_up = real(κ_up_c)
+  γ_phi = real(γ_phi_c)
+  exact_definitely_nonnegative(γ_phi) ||
+    throw(TerminalGaugeUnsupported("thermal Kerr pure dephasing rate must be nonnegative"))
   (exact_definitely_positive(κ_up) && exact_definitely_positive(κ_down - κ_up)) || throw(
     TerminalGaugeUnsupported(
       "thermal Kerr gauge requires strictly positive rates with κ_down > κ_up > 0"
@@ -173,7 +179,7 @@ function extract_thermal_ladder(
   Δ_q = unipoly_trim!(
     T[T((κ_down - κ_up)^2), T(zero(R), 4 * χ * (κ_down + κ_up)), T(-4 * χ^2)]
   )
-  return ExactThermalLadder{T,R}(Δ, χ, κ_down, κ_up, Δ_q, β_q)
+  return ExactThermalLadder{T,R}(Δ, χ, κ_down, κ_up, γ_phi, Δ_q, β_q)
 end
 
 function thermal_term_invariants(
@@ -342,6 +348,11 @@ function certify_thermal_inter_sector_numeric(
   ladder::ExactThermalLadder{T,R}, charges::Set{Int}
 ) where {T,R<:Rational}
   isempty(charges) && return true
+  iszero(ladder.γ_phi) || throw(
+    TerminalGaugeUnsupported(
+      "thermal Kerr with pure dephasing requires charge-preserving terminal defects"
+    ),
+  )
   if iszero(ladder.χ)
     iszero(ladder.Δ) && throw(
       TerminalGaugeUnsupported(
@@ -399,6 +410,11 @@ end
 
 function certify_thermal_inter_sector_numeric(ladder::ExactThermalLadder, charges::Set{Int})
   isempty(charges) && return true
+  iszero(ladder.γ_phi) || throw(
+    TerminalGaugeUnsupported(
+      "thermal Kerr with pure dephasing requires charge-preserving terminal defects"
+    ),
+  )
   if iszero(ladder.χ)
     iszero(ladder.Δ) && throw(
       TerminalGaugeUnsupported(
@@ -1046,6 +1062,42 @@ struct ExactDispersiveLadder{T,R}
   boson_losses::Dict{Int,T}
   level_jumps::Matrix{R}
   topo_order::Vector{Int}
+  cyclic::Bool
+  B_const::Matrix{T}
+  B_q::Matrix{T}
+end
+
+function extract_cyclic_dispersive_blocks(
+  diag_polys::Matrix{BiPoly{T}}, level_jumps::Matrix{R}, d::Int
+) where {T,R}
+  B_const = exact_zeros(T, d, d)
+  B_q = exact_zeros(T, d, d)
+  ref_poly = BiPoly{T}()
+  for α in 1:d
+    p = diag_polys[α, α]
+    c0 = get(p, (0, 0), zero(T))
+    c10 = get(p, (1, 0), zero(T))
+    c01 = get(p, (0, 1), zero(T))
+    q_coeff = (c10 - c01) / 2
+    sym_coeff = (c10 + c01) / 2
+    rem = copy(p)
+    delete!(rem, (0, 0))
+    iszero(sym_coeff) ? delete!(rem, (1, 0)) : (rem[(1, 0)] = sym_coeff)
+    iszero(sym_coeff) ? delete!(rem, (0, 1)) : (rem[(0, 1)] = sym_coeff)
+    if α == 1
+      ref_poly = rem
+    elseif rem != ref_poly
+      return nothing
+    end
+    B_const[α, α] = c0
+    B_q[α, α] = q_coeff
+  end
+  for dest in 1:d, src in 1:d
+    dest == src && continue
+    γ = level_jumps[dest, src]
+    iszero(γ) || (B_const[dest, src] += T(γ))
+  end
+  return B_const, B_q
 end
 
 function level_slot_matrix(d::Int, slot::Tuple{Int,Int}, ::Type{T}) where {T}
@@ -1177,8 +1229,19 @@ function extract_dispersive_ladder(
       throw(TerminalGaugeUnsupported("dispersive bosonic loss rates must be positive real"))
   end
   topo = level_topological_order(level_jumps)
-  isnothing(topo) &&
-    throw(TerminalGaugeUnsupported("dispersive level jumps must form an acyclic DAG"))
+  cyclic = isnothing(topo)
+  B_const = exact_zeros(T, d, d)
+  B_q = exact_zeros(T, d, d)
+  if cyclic
+    blocks = extract_cyclic_dispersive_blocks(diag_polys, level_jumps, d)
+    isnothing(blocks) && throw(
+      TerminalGaugeUnsupported(
+        "cyclic dispersive level jumps require uniform bosonic decay and linear-in-n dispersive shifts",
+      ),
+    )
+    B_const, B_q = blocks
+    topo = collect(1:d)
+  end
   for β in 1:d, α in 1:d
     step_gap = bipoly_sub(diag_polys[α, β], bipoly_shift(diag_polys[α, β], 1, 1))
     exact_definitely_positive(real(get(step_gap, (0, 0), zero(T)))) || throw(
@@ -1195,7 +1258,7 @@ function extract_dispersive_ladder(
     end
   end
   return ExactDispersiveLadder{T,R}(
-    b_site, l_site, d, diag_polys, boson_losses, level_jumps, topo
+    b_site, l_site, d, diag_polys, boson_losses, level_jumps, topo, cyclic, B_const, B_q
   )
 end
 
@@ -1244,6 +1307,97 @@ function dispersive_sector_polys(
   out = [BiPoly{T}[] for _ in 1:n_terms]
   topo = ladder.topo_order
   pos_in_topo = Dict{Int,Int}(lvl => p for (p, lvl) in pairs(topo))
+  if ladder.cyclic
+    lam0 = ladder.diag_polys[1, 1]
+    gap_m = [bipoly_sub(lam0, bipoly_shift(lam0, -s, -s)) for s in 1:smax]
+    gap_p = [bipoly_sub(lam0, bipoly_shift(lam0, u, u)) for u in 1:smax]
+    R_num = [BiPoly{T}() for _ in 1:(smax + 1)]
+    L_num = [BiPoly{T}() for _ in 1:(smax + 1)]
+    R_num[1] = bipoly_const(one(T))
+    L_num[1] = bipoly_const(one(T))
+    for j in 1:smax
+      racc = BiPoly{T}()
+      lacc = BiPoly{T}()
+      for (p, kp) in ladder.boson_losses
+        p <= j || continue
+        rf = bipoly_const(kp)
+        lf = bipoly_const(kp)
+        for q in (j - p + 1):(j - 1)
+          rf = bipoly_mul(rf, gap_m[q])
+          lf = bipoly_mul(lf, gap_p[q])
+        end
+        racc = bipoly_add(racc, bipoly_mul(rf, R_num[j - p + 1]))
+        lacc = bipoly_add(lacc, bipoly_mul(lf, L_num[j - p + 1]))
+      end
+      R_num[j + 1] = racc
+      L_num[j + 1] = lacc
+    end
+    rem_m = [bipoly_const(one(T)) for _ in 1:(smax + 1)]
+    rem_p = [bipoly_const(one(T)) for _ in 1:(smax + 1)]
+    for k in (smax - 1):-1:0
+      rem_m[k + 1] = bipoly_mul(rem_m[k + 2], gap_m[k + 1])
+      rem_p[k + 1] = bipoly_mul(rem_p[k + 2], gap_p[k + 1])
+    end
+    q_poly = BiPoly{T}((1, 0) => one(T), (0, 1) => -one(T))
+    B_poly = Matrix{BiPoly{T}}(undef, d, d)
+    for ν in 1:d, μ in 1:d
+      entry = bipoly_const(ladder.B_const[μ, ν])
+      iszero(ladder.B_q[μ, ν]) ||
+        (entry = bipoly_add(entry, bipoly_scale(ladder.B_q[μ, ν], q_poly)))
+      B_poly[μ, ν] = entry
+    end
+    B_pows = Vector{Matrix{BiPoly{T}}}(undef, d)
+    B_pows[1] = Matrix{BiPoly{T}}(undef, d, d)
+    for ν in 1:d, μ in 1:d
+      B_pows[1][μ, ν] = μ == ν ? bipoly_const(one(T)) : BiPoly{T}()
+    end
+    for k in 2:d
+      prev = B_pows[k - 1]
+      nxt = Matrix{BiPoly{T}}(undef, d, d)
+      for ν in 1:d, μ in 1:d
+        acc = BiPoly{T}()
+        for l in 1:d
+          (isempty(prev[μ, l]) || isempty(B_poly[l, ν])) && continue
+          acc = bipoly_add(acc, bipoly_mul(prev[μ, l], B_poly[l, ν]))
+        end
+        nxt[μ, ν] = acc
+      end
+      B_pows[k] = nxt
+    end
+    for (idx, ts) in pairs(parsed)
+      I_mat = [BiPoly{T}() for _ in 1:d, _ in 1:d]
+      for (s, l1, k2, EX, EM, c) in ts
+        b_poly = BiPoly{T}()
+        for j in 0:s
+          i = s - j
+          (isempty(R_num[j + 1]) || isempty(L_num[i + 1])) && continue
+          p = bipoly_mul(R_num[j + 1], L_num[i + 1])
+          p = bipoly_mul(p, rem_m[j + 1])
+          p = bipoly_mul(p, rem_p[i + 1])
+          p = bipoly_mul(p, bipoly_falling(T, 1, 0, j + l1))
+          p = bipoly_mul(p, bipoly_falling(T, 2, 0, j + k2))
+          p = bipoly_mul(p, bipoly_rising(T, 1, i))
+          p = bipoly_mul(p, bipoly_rising(T, 2, i))
+          b_poly = bipoly_add(b_poly, p)
+        end
+        isempty(b_poly) && continue
+        for ν in 1:d, μ in 1:d
+          w = EX[μ, ν] * EM[ν, μ]
+          iszero(w) && continue
+          I_mat[μ, ν] = bipoly_add(I_mat[μ, ν], bipoly_scale(c * w, b_poly))
+        end
+      end
+      for k in 1:d
+        tr_acc = BiPoly{T}()
+        Bk = B_pows[k]
+        for ν in 1:d, μ in 1:d
+          (isempty(Bk[μ, ν]) || isempty(I_mat[ν, μ])) && continue
+          tr_acc = bipoly_add(tr_acc, bipoly_mul(Bk[μ, ν], I_mat[ν, μ]))
+        end
+        push!(out[idx], tr_acc)
+      end
+    end
+  end
   for β in 1:d, α in 1:d
     lam0 = ladder.diag_polys[α, β]
     if α != β
@@ -1296,7 +1450,7 @@ function dispersive_sector_polys(
         end
         push!(out[idx], acc)
       end
-    else
+    elseif !ladder.cyclic
       p_α = pos_in_topo[α]
       R_rat = Matrix{Tuple{BiPoly{T},BiPoly{T}}}(undef, smax + 1, d)
       L_rat = Matrix{Tuple{BiPoly{T},BiPoly{T}}}(undef, smax + 1, d)

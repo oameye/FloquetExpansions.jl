@@ -694,6 +694,7 @@ function solve_terminal_on_frame(
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
   small::Vector{Int},
+  allow_offdiag::Bool=true,
 ) where {T,R}
   algebra = representation.algebra
   frame = representation.frame
@@ -706,26 +707,29 @@ function solve_terminal_on_frame(
 
   images = unpack_dual_images(null, cand_C, m, T)
 
-  active_charges = sort!(
-    unique(
-      boson_charge(frame[μ]) for j in axes(active, 2) for μ in 1:n if !iszero(active[μ, j])
-    ),
-  )
-  for i in 1:m, j in 1:m
-    ci = boson_charge(frame[small[i]])
-    cj = boson_charge(frame[small[j]])
-    (ci < cj && ci in active_charges && cj in active_charges) || continue
-    ru = exact_zeros(T, m, m)
-    ru[i, j] = one(T)
-    ru[j, i] = one(T)
-    iu = exact_zeros(T, m, m)
-    iu[i, j] = im
-    iu[j, i] = -im
-    push!(images, ru, iu)
+  if allow_offdiag
+    active_charges = sort!(
+      unique(
+        boson_charge(frame[μ]) for j in axes(active, 2) for
+        μ in 1:n if !iszero(active[μ, j])
+      ),
+    )
+    for i in 1:m, j in 1:m
+      ci = boson_charge(frame[small[i]])
+      cj = boson_charge(frame[small[j]])
+      (ci < cj && ci in active_charges && cj in active_charges) || continue
+      ru = exact_zeros(T, m, m)
+      ru[i, j] = one(T)
+      ru[j, i] = one(T)
+      iu = exact_zeros(T, m, m)
+      iu[i, j] = im
+      iu[j, i] = -im
+      push!(images, ru, iu)
+    end
   end
 
   target_sub = T[
-    if boson_charge(frame[small[i]]) == boson_charge(frame[small[j]])
+    if !allow_offdiag || boson_charge(frame[small[i]]) == boson_charge(frame[small[j]])
       CV[small[i], small[j]]
     else
       known[small[i], small[j]]
@@ -794,9 +798,21 @@ function native_terminal_static_step(
   if length(sites) == 2 &&
     any(s -> s.kind == BOSON_SITE, sites) &&
     any(s -> s.kind == LEVEL_SITE, sites)
-    return solve_dispersive_terminal_step(
-      representation, L0, residual, known, active, weights
-    )
+    try
+      return solve_dispersive_terminal_step(
+        representation, L0, residual, known, active, weights
+      )
+    catch disp_err
+      disp_err isa TerminalGaugeUnsupported || rethrow()
+      try
+        return solve_jaynes_cummings_terminal_step(
+          representation, L0, residual, known, active, weights
+        )
+      catch jc_err
+        jc_err isa TerminalGaugeUnsupported && throw(disp_err)
+        rethrow()
+      end
+    end
   end
   ladder = try
     extract_boson_ladder(representation, L0)
@@ -817,18 +833,69 @@ function native_terminal_static_step(
   certify_intra_sector_nonresonance(ladder)
   CV = native_kossakowski(representation, residual)
   small = dual_subframe_indices(CV, known, active)
-  try
-    return solve_terminal_on_frame(
-      representation, ladder, L0, residual, CV, known, active, weights, small
-    )
-  catch error
-    error isa NativePositivityError || rethrow()
-    enlarged = active_tangent_enlargement(representation, small, active)
-    length(enlarged) > length(small) || rethrow()
-    return solve_terminal_on_frame(
-      representation, ladder, L0, residual, CV, known, active, weights, enlarged
-    )
+  first_error = nothing
+  for allow_offdiag in (true, false)
+    try
+      return solve_terminal_on_frame(
+        representation,
+        ladder,
+        L0,
+        residual,
+        CV,
+        known,
+        active,
+        weights,
+        small,
+        allow_offdiag,
+      )
+    catch error
+      if error isa NativePositivityError
+        enlarged = active_tangent_enlargement(representation, small, active)
+        if length(enlarged) > length(small)
+          try
+            return solve_terminal_on_frame(
+              representation,
+              ladder,
+              L0,
+              residual,
+              CV,
+              known,
+              active,
+              weights,
+              enlarged,
+              allow_offdiag,
+            )
+          catch error2
+            error2 isa Union{NativePositivityError,TerminalGaugeUnsupported} || rethrow()
+            if allow_offdiag
+              isnothing(first_error) && (first_error = error2)
+            else
+              isnothing(first_error) ? rethrow() : throw(first_error)
+            end
+          end
+        elseif allow_offdiag
+          isnothing(first_error) && (first_error = error)
+        else
+          isnothing(first_error) ? rethrow() : throw(first_error)
+        end
+      elseif error isa TerminalGaugeUnsupported
+        if allow_offdiag
+          isnothing(first_error) && (first_error = error)
+        else
+          isnothing(first_error) ? rethrow() : throw(first_error)
+        end
+      else
+        rethrow()
+      end
+    end
   end
+  return throw(
+    if isnothing(first_error)
+      TerminalGaugeUnsupported("single-mode bosonic terminal step failed")
+    else
+      first_error
+    end,
+  )
 end
 
 function native_order_step(
@@ -850,6 +917,13 @@ function native_order_step(
     )
   catch error
     error isa Union{NativePositivityError,ParameterSignError} || rethrow()
+    if error isa NativePositivityError &&
+      representation isa AlgebraicLiouvilleRepresentation
+      prosen_step = try_prosen_quadratic_step(
+        representation, L0, residual, known, active, weights
+      )
+      isnothing(prosen_step) || return prosen_step
+    end
     if use_catalyst &&
       error isa NativePositivityError &&
       representation isa AlgebraicLiouvilleRepresentation

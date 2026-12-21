@@ -1,9 +1,18 @@
+struct FrobeniusRCF{T}
+  P::Matrix{T}
+  Pinv::Matrix{T}
+  factors::Vector{Vector{T}}
+  offsets::Vector{Int}
+end
+
 struct FiniteSylvesterFamily{T,R}
   d::Int
   D::Int
   M0::Matrix{T}
+  rcf::FrobeniusRCF{T}
   commutant::Vector{Matrix{T}}
   commutant_entries::Vector{Vector{Tuple{Int,Int,T}}}
+  frame_mats::Vector{Matrix{T}}
   frame_to_unit::Matrix{T}
   unit_to_frame::Matrix{T}
   tri_perm::Vector{Int}
@@ -76,6 +85,429 @@ function level_superoperator_matrix(
   return M
 end
 
+function level_dissipator_matrix(F::Matrix{T}, G::Matrix{T}) where {T}
+  d = size(F, 1)
+  D = d * d
+  M = exact_zeros(T, D, D)
+  Gd = Matrix(G')
+  GdF = exact_mul(Gd, F)
+  half = T(1 // 2)
+  for j1 in 1:d, i1 in 1:d
+    b = conj(G[i1, j1])
+    if !iszero(b)
+      r0 = (i1 - 1) * d
+      c0 = (j1 - 1) * d
+      for j2 in 1:d, i2 in 1:d
+        a = F[i2, j2]
+        iszero(a) || (M[r0 + i2, c0 + j2] += b * a)
+      end
+    end
+  end
+  for k in 1:d
+    r0 = (k - 1) * d
+    for j in 1:d, i in 1:d
+      v = GdF[i, j]
+      iszero(v) || (M[r0 + i, r0 + j] -= half * v)
+    end
+  end
+  for j in 1:d, i in 1:d
+    v = GdF[j, i]
+    iszero(v) && continue
+    hv = half * v
+    r0 = (i - 1) * d
+    c0 = (j - 1) * d
+    for k in 1:d
+      M[r0 + k, c0 + k] -= hv
+    end
+  end
+  return M
+end
+
+function level_hamiltonian_matrix(H::Matrix{T}) where {T}
+  d = size(H, 1)
+  D = d * d
+  M = exact_zeros(T, D, D)
+  for k in 1:d
+    r0 = (k - 1) * d
+    for j in 1:d, i in 1:d
+      v = H[i, j]
+      iszero(v) || (M[r0 + i, r0 + j] -= im * v)
+    end
+  end
+  for j in 1:d, i in 1:d
+    v = H[j, i]
+    iszero(v) && continue
+    iv = im * v
+    r0 = (i - 1) * d
+    c0 = (j - 1) * d
+    for k in 1:d
+      M[r0 + k, c0 + k] += iv
+    end
+  end
+  return M
+end
+
+function upoly_trim!(p::Vector{T}) where {T}
+  while !isempty(p) && iszero(p[end])
+    pop!(p)
+  end
+  return p
+end
+
+upoly_deg(p::Vector) = length(p) - 1
+
+function upoly_monic(p::Vector{T}) where {T}
+  q = upoly_trim!(copy(p))
+  isempty(q) && return q
+  inv_lc = inv(q[end])
+  for i in eachindex(q)
+    q[i] *= inv_lc
+  end
+  return q
+end
+
+function upoly_add(a::Vector{T}, b::Vector{T}) where {T}
+  n = max(length(a), length(b))
+  out = exact_zeros(T, n)
+  for i in eachindex(a)
+    out[i] += a[i]
+  end
+  for i in eachindex(b)
+    out[i] += b[i]
+  end
+  return upoly_trim!(out)
+end
+
+function upoly_sub(a::Vector{T}, b::Vector{T}) where {T}
+  n = max(length(a), length(b))
+  out = exact_zeros(T, n)
+  for i in eachindex(a)
+    out[i] += a[i]
+  end
+  for i in eachindex(b)
+    out[i] -= b[i]
+  end
+  return upoly_trim!(out)
+end
+
+function upoly_mul(a::Vector{T}, b::Vector{T}) where {T}
+  (isempty(a) || isempty(b)) && return T[]
+  out = exact_zeros(T, length(a) + length(b) - 1)
+  for (i, ca) in pairs(a)
+    iszero(ca) && continue
+    for (j, cb) in pairs(b)
+      iszero(cb) && continue
+      out[i + j - 1] += ca * cb
+    end
+  end
+  return upoly_trim!(out)
+end
+
+function upoly_divrem(a::Vector{T}, b::Vector{T}) where {T}
+  rem = upoly_trim!(copy(a))
+  den = upoly_trim!(copy(b))
+  isempty(den) && throw(DivideError())
+  db = length(den) - 1
+  if length(rem) < length(den)
+    return T[], rem
+  end
+  q = exact_zeros(T, length(rem) - db)
+  inv_lc = inv(den[end])
+  while length(rem) >= length(den)
+    shift = length(rem) - length(den)
+    coeff = rem[end] * inv_lc
+    q[shift + 1] = coeff
+    for i in 1:length(den)
+      rem[shift + i] -= coeff * den[i]
+    end
+    upoly_trim!(rem)
+  end
+  return upoly_trim!(q), rem
+end
+
+upoly_div(a::Vector{T}, b::Vector{T}) where {T} = first(upoly_divrem(a, b))
+upoly_rem(a::Vector{T}, b::Vector{T}) where {T} = last(upoly_divrem(a, b))
+
+function upoly_gcd(a::Vector{T}, b::Vector{T}) where {T}
+  r0 = upoly_trim!(copy(a))
+  r1 = upoly_trim!(copy(b))
+  while !isempty(r1)
+    r0, r1 = r1, upoly_rem(r0, r1)
+  end
+  return upoly_monic(r0)
+end
+
+function upoly_gcdx(a::Vector{T}, b::Vector{T}) where {T}
+  r0 = upoly_trim!(copy(a))
+  r1 = upoly_trim!(copy(b))
+  s0 = T[one(T)]
+  s1 = T[]
+  t0 = T[]
+  t1 = T[one(T)]
+  while !isempty(r1)
+    q, r2 = upoly_divrem(r0, r1)
+    s2 = upoly_sub(s0, upoly_mul(q, s1))
+    t2 = upoly_sub(t0, upoly_mul(q, t1))
+    r0, r1 = r1, r2
+    s0, s1 = s1, s2
+    t0, t1 = t1, t2
+  end
+  isempty(r0) && return r0, s0, t0
+  inv_lc = inv(r0[end])
+  for v in (r0, s0, t0), i in eachindex(v)
+    v[i] *= inv_lc
+  end
+  return r0, s0, t0
+end
+
+function upoly_apply_vec(A::Matrix{T}, p::Vector{T}, v::Vector{T}) where {T}
+  n = length(v)
+  out = exact_zeros(T, n)
+  isempty(p) && return out
+  cur = copy(v)
+  for (k, c) in pairs(p)
+    if !iszero(c)
+      for i in 1:n
+        out[i] += c * cur[i]
+      end
+    end
+    k < length(p) && (cur = exact_mul(A, cur))
+  end
+  return out
+end
+
+function cyclic_krylov(A::Matrix{T}, v::Vector{T}) where {T}
+  n = size(A, 1)
+  cols = Vector{T}[]
+  cur = copy(v)
+  for _ in 1:(n + 1)
+    if !isempty(cols)
+      K = exact_columns(T, n, cols)
+      solved = exact_rref_solve(K, cur)
+      if !isnothing(solved)
+        c, _ = solved
+        d = length(cols)
+        poly = exact_zeros(T, d + 1)
+        for i in 1:d
+          poly[i] = -c[i]
+        end
+        poly[d + 1] = one(T)
+        return cols, poly
+      end
+    end
+    push!(cols, cur)
+    cur = exact_mul(A, cur)
+  end
+  return throw(ArgumentError("cyclic Krylov basis exceeded ambient dimension"))
+end
+
+function exact_maximal_cyclic_vector(A::Matrix{T}) where {T}
+  n = size(A, 1)
+  v = exact_zeros(T, n)
+  v[1] = one(T)
+  K, f = cyclic_krylov(A, v)
+  length(K) == n && return v, K, f
+  for j in 2:n
+    ej = exact_zeros(T, n)
+    ej[j] = one(T)
+    _, g = cyclic_krylov(A, ej)
+    isempty(upoly_rem(f, g)) && continue
+    c = upoly_div(g, upoly_gcd(f, g))
+    p1 = copy(f)
+    while true
+      d = upoly_gcd(p1, c)
+      upoly_deg(d) == 0 && break
+      p1 = upoly_div(p1, d)
+    end
+    q2 = upoly_mul(upoly_div(f, p1), c)
+    p2 = upoly_div(f, p1)
+    q1 = upoly_div(g, q2)
+    v = upoly_apply_vec(A, p2, v) + upoly_apply_vec(A, q1, ej)
+    K, f = cyclic_krylov(A, v)
+    length(K) == n && return v, K, f
+  end
+  return v, K, f
+end
+
+function exact_frobenius_rcf(A::Matrix{T}) where {T}
+  n = size(A, 1)
+  n == 0 &&
+    return FrobeniusRCF{T}(exact_zeros(T, 0, 0), exact_zeros(T, 0, 0), Vector{T}[], Int[])
+  if n == 1
+    return FrobeniusRCF{T}(
+      fill(one(T), 1, 1), fill(one(T), 1, 1), Vector{T}[T[-A[1, 1], one(T)]], Int[1]
+    )
+  end
+  P_cols = Vector{T}[]
+  factors = Vector{T}[]
+  offsets = Int[]
+  B_embed = Matrix{T}(LinearAlgebra.I, n, n)
+  A_cur = copy(A)
+  while size(A_cur, 1) > 0
+    m = size(A_cur, 1)
+    _, K_cols, f = exact_maximal_cyclic_vector(A_cur)
+    d = length(K_cols)
+    push!(offsets, length(P_cols) + 1)
+    push!(factors, f)
+    for col in K_cols
+      push!(P_cols, exact_mul(B_embed, col))
+    end
+    d == m && break
+    K_mat = exact_columns(T, m, K_cols)
+    e_last = exact_zeros(T, d)
+    e_last[d] = one(T)
+    solved_phi = exact_rref_solve(Matrix(transpose(K_mat)), e_last)
+    isnothing(solved_phi) &&
+      throw(ArgumentError("Frobenius RCF dual functional solve failed"))
+    phi, _ = solved_phi
+    Phi = exact_zeros(T, d, m)
+    At = Matrix(transpose(A_cur))
+    cur_phi = phi
+    for r in 1:d
+      for c in 1:m
+        Phi[r, c] = cur_phi[c]
+      end
+      r < d && (cur_phi = exact_mul(At, cur_phi))
+    end
+    U_basis = exact_nullspace(Phi)
+    U_mat = exact_columns(T, m, U_basis)
+    AU = exact_mul(A_cur, U_mat)
+    A_next = exact_zeros(T, length(U_basis), length(U_basis))
+    for j in 1:length(U_basis)
+      sol_j = exact_rref_solve(U_mat, AU[:, j])
+      isnothing(sol_j) && throw(ArgumentError("Frobenius RCF invariant complement failed"))
+      A_next[:, j] = sol_j[1]
+    end
+    B_embed = exact_mul(B_embed, U_mat)
+    A_cur = A_next
+  end
+  P = exact_columns(T, n, P_cols)
+  Pinv = exact_solve(P, Matrix{T}(LinearAlgebra.I, n, n))
+  return FrobeniusRCF{T}(P, Pinv, factors, offsets)
+end
+
+function companion_mul_vec(f::Vector{T}, v::Vector{T}) where {T}
+  m = length(v)
+  out = exact_zeros(T, m)
+  top = v[m]
+  for i in 1:(m - 1)
+    out[i + 1] = v[i]
+  end
+  if !iszero(top)
+    for i in 1:m
+      out[i] -= f[i] * top
+    end
+  end
+  return out
+end
+
+function companion_poly_to_vec(p::Vector{T}, m::Int) where {T}
+  v = exact_zeros(T, m)
+  for i in 1:min(m, length(p))
+    v[i] = p[i]
+  end
+  return v
+end
+
+function companion_sylvester_commutant(f::Vector{T}, g::Vector{T}) where {T}
+  m = length(f) - 1
+  n = length(g) - 1
+  h = upoly_gcd(f, g)
+  dh = upoly_deg(h)
+  dh == 0 && return Matrix{T}[]
+  q = upoly_div(f, h)
+  out = Matrix{T}[]
+  for t in 0:(dh - 1)
+    y1_poly = exact_zeros(T, t + length(q))
+    for (i, c) in pairs(q)
+      y1_poly[t + i] = c
+    end
+    Y = exact_zeros(T, m, n)
+    cur = companion_poly_to_vec(y1_poly, m)
+    for col in 1:n
+      Y[:, col] = cur
+      col < n && (cur = companion_mul_vec(f, cur))
+    end
+    push!(out, Y)
+  end
+  return out
+end
+
+function companion_sylvester_solve(f::Vector{T}, g::Vector{T}, R_blk::Matrix{T}) where {T}
+  m = length(f) - 1
+  n = length(g) - 1
+  s_vecs = Vector{Vector{T}}(undef, n)
+  s_vecs[1] = exact_zeros(T, m)
+  for k in 1:(n - 1)
+    s_vecs[k + 1] = companion_mul_vec(f, s_vecs[k]) + R_blk[:, k]
+  end
+  w = copy(R_blk[:, n])
+  w += companion_mul_vec(f, s_vecs[n])
+  for k in 1:(n - 1)
+    gk = g[k + 1]
+    iszero(gk) && continue
+    for i in 1:m
+      w[i] += gk * s_vecs[k + 1][i]
+    end
+  end
+  w_poly = upoly_trim!(copy(w))
+  h, u, _ = upoly_gcdx(g, f)
+  if upoly_deg(h) > 0
+    q, rem = upoly_divrem(w_poly, h)
+    isempty(rem) || return nothing
+    y1_poly = upoly_rem(upoly_mul(u, q), f)
+  else
+    y1_poly = upoly_rem(upoly_mul(u, w_poly), f)
+  end
+  Y = exact_zeros(T, m, n)
+  cur = companion_poly_to_vec(y1_poly, m)
+  for col in 1:n
+    Y[:, col] = cur
+    col < n && (cur = companion_mul_vec(f, cur) - R_blk[:, col])
+  end
+  return Y
+end
+
+function rcf_exact_commutant(rcf::FrobeniusRCF{T}) where {T}
+  D = size(rcf.P, 1)
+  nblk = length(rcf.factors)
+  comm = Matrix{T}[]
+  for a in 1:nblk, b in 1:nblk
+    fa = rcf.factors[a]
+    fb = rcf.factors[b]
+    ma = length(fa) - 1
+    nb = length(fb) - 1
+    oa = rcf.offsets[a]
+    ob = rcf.offsets[b]
+    for Y in companion_sylvester_commutant(fa, fb)
+      C_tilde = exact_zeros(T, D, D)
+      C_tilde[oa:(oa + ma - 1), ob:(ob + nb - 1)] = Y
+      push!(comm, exact_mul(rcf.P, C_tilde, rcf.Pinv))
+    end
+  end
+  return comm
+end
+
+function sylvester_solve_rcf(rcf::FrobeniusRCF{T}, ΔM::Matrix{T}) where {T}
+  D = size(rcf.P, 1)
+  R_tilde = exact_mul(rcf.Pinv, ΔM, rcf.P)
+  X_tilde = exact_zeros(T, D, D)
+  nblk = length(rcf.factors)
+  for a in 1:nblk, b in 1:nblk
+    fa = rcf.factors[a]
+    fb = rcf.factors[b]
+    ma = length(fa) - 1
+    nb = length(fb) - 1
+    oa = rcf.offsets[a]
+    ob = rcf.offsets[b]
+    R_blk = Matrix{T}(R_tilde[oa:(oa + ma - 1), ob:(ob + nb - 1)])
+    Y = companion_sylvester_solve(fa, fb, R_blk)
+    isnothing(Y) && return nothing
+    X_tilde[oa:(oa + ma - 1), ob:(ob + nb - 1)] = Y
+  end
+  return exact_mul(rcf.P, X_tilde, rcf.Pinv)
+end
+
 function triangular_permutation(M::Matrix{T}) where {T}
   D = size(M, 1)
   indeg = zeros(Int, D)
@@ -105,30 +537,7 @@ function triangular_permutation(M::Matrix{T}) where {T}
 end
 
 function level_exact_commutant(M0::Matrix{T}, ::Type{R}) where {T,R}
-  D = size(M0, 1)
-  powers = Matrix{T}[Matrix{T}(LinearAlgebra.I, D, D)]
-  for _ in 1:(D - 1)
-    push!(powers, exact_mul(powers[end], M0))
-  end
-  cols = exact_zeros(T, D * D, D)
-  for (k, P) in pairs(powers)
-    cols[:, k] = vec(P)
-  end
-  if length(exact_nullspace(cols)) == 0
-    return powers
-  end
-  system = exact_zeros(T, D * D, D * D)
-  for j in 1:D, i in 1:D
-    col = i + (j - 1) * D
-    for k in 1:D
-      v = M0[k, i]
-      iszero(v) || (system[k + (j - 1) * D, col] += v)
-      w = M0[j, k]
-      iszero(w) || (system[i + (k - 1) * D, col] -= w)
-    end
-  end
-  basis_vecs = exact_nullspace(system)
-  return Matrix{T}[reshape(v, D, D) for v in basis_vecs]
+  return rcf_exact_commutant(exact_frobenius_rcf(M0))
 end
 
 function level_hilbert_weights(algebra::OperatorAlgebra{T,R}) where {T,R}
@@ -151,11 +560,15 @@ function FiniteSylvesterFamily(
   D = d * d
   n = length(representation.frame)
   M0 = level_superoperator_matrix(algebra, L0, d)
-  commutant = level_exact_commutant(M0, R)
+  rcf = exact_frobenius_rcf(M0)
+  commutant = rcf_exact_commutant(rcf)
   commutant_entries = Vector{Tuple{Int,Int,T}}[exact_nonzeros(C) for C in commutant]
+  frame_mats = Matrix{T}[
+    level_monomial_matrix(algebra, representation.frame[μ]) for μ in 1:n
+  ]
   frame_to_unit = exact_zeros(T, D, D)
   for μ in 1:n
-    frame_to_unit[:, μ] = vec(level_monomial_matrix(algebra, representation.frame[μ]))
+    frame_to_unit[:, μ] = vec(frame_mats[μ])
   end
   frame_to_unit[:, D] = vec(Matrix{T}(LinearAlgebra.I, d, d))
   unit_to_frame = exact_solve(frame_to_unit, Matrix{T}(LinearAlgebra.I, D, D))
@@ -175,8 +588,10 @@ function FiniteSylvesterFamily(
     d,
     D,
     M0,
+    rcf,
     commutant,
     commutant_entries,
+    frame_mats,
     frame_to_unit,
     unit_to_frame,
     tri_perm,
@@ -218,32 +633,7 @@ function sylvester_solve_triangular(
   return S
 end
 
-function sylvester_solve_general(
-  M0::Matrix{T}, ΔM::Matrix{T}, trace_vec::Vector{T}
-) where {T}
-  D = size(M0, 1)
-  nvars = D * D
-  rows = exact_zeros(T, nvars + D, nvars)
-  rhs = exact_zeros(T, nvars + D)
-  for j in 1:D, i in 1:D
-    col = i + (j - 1) * D
-    rhs[col] = ΔM[i, j]
-    for k in 1:D
-      v = M0[k, i]
-      iszero(v) || (rows[k + (j - 1) * D, col] += v)
-      w = M0[j, k]
-      iszero(w) || (rows[i + (k - 1) * D, col] -= w)
-    end
-    tv = trace_vec[i]
-    iszero(tv) || (rows[nvars + j, col] += tv)
-  end
-  solved = exact_rref_solve(rows, rhs)
-  isnothing(solved) && return nothing
-  x, _ = solved
-  return reshape(x, D, D)
-end
-
-function sylvester_project_hp_tp(
+function sylvester_hp_symmetrize(
   S::Matrix{T}, family::FiniteSylvesterFamily{T,R}
 ) where {T,R}
   D = family.D
@@ -253,14 +643,26 @@ function sylvester_project_hp_tp(
   for j in 1:D, i in 1:D
     S_hp[i, j] = (S[i, j] + (cs[i] / cs[j]) * conj(S[cp[i], cp[j]])) / 2
   end
+  return S_hp
+end
+
+function sylvester_trace_row(S::Matrix{T}, trace_vec::Vector{T}) where {T}
+  D = length(trace_vec)
   tr_row = exact_zeros(T, D)
   for j in 1:D, i in 1:D
-    tv = family.trace_vec[i]
-    iszero(tv) || (tr_row[j] += tv * S_hp[i, j])
+    tv = trace_vec[i]
+    iszero(tv) || (tr_row[j] += tv * S[i, j])
   end
-  if all(iszero, tr_row)
-    return S_hp
-  end
+  return tr_row
+end
+
+function sylvester_project_hp_tp(
+  S::Matrix{T}, family::FiniteSylvesterFamily{T,R}
+) where {T,R}
+  D = family.D
+  S_hp = sylvester_hp_symmetrize(S, family)
+  tr_row = sylvester_trace_row(S_hp, family.trace_vec)
+  all(iszero, tr_row) && return S_hp
   idx_tr = findfirst(!iszero, family.trace_vec)
   if !isnothing(idx_tr)
     α = tr_row[idx_tr] / family.trace_vec[idx_tr]
@@ -271,7 +673,24 @@ function sylvester_project_hp_tp(
       return S_hp
     end
   end
-  return nothing
+  nc = length(family.commutant)
+  cols = exact_zeros(T, D, nc)
+  for (k, Ck) in pairs(family.commutant)
+    cols[:, k] = sylvester_trace_row(Ck, family.trace_vec)
+  end
+  solved = exact_rref_solve(cols, tr_row)
+  isnothing(solved) && return nothing
+  coeffs, _ = solved
+  for (k, c) in pairs(coeffs)
+    iszero(c) && continue
+    Ck = family.commutant[k]
+    for j in 1:D, i in 1:D
+      S_hp[i, j] -= c * Ck[i, j]
+    end
+  end
+  S_final = sylvester_hp_symmetrize(S_hp, family)
+  all(iszero, sylvester_trace_row(S_final, family.trace_vec)) || return nothing
+  return S_final
 end
 
 function sylvester_solve_exact(
@@ -287,9 +706,9 @@ function sylvester_solve_exact(
       end
     end
   end
-  S_gen = sylvester_solve_general(family.M0, ΔM, family.trace_vec)
-  isnothing(S_gen) && return nothing
-  S_proj = sylvester_project_hp_tp(S_gen, family)
+  S_rcf = sylvester_solve_rcf(family.rcf, ΔM)
+  isnothing(S_rcf) && return nothing
+  S_proj = sylvester_project_hp_tp(S_rcf, family)
   isnothing(S_proj) && return nothing
   exact_mul(family.M0, S_proj) - exact_mul(S_proj, family.M0) == ΔM || return nothing
   return S_proj
@@ -310,7 +729,6 @@ function matrix_to_superoperator(
   U = family.unit_to_frame
   CB = exact_mul(U, W, Matrix(transpose(U)))
   algebra = representation.algebra
-  n = length(representation.frame)
   id_mon = identity_monomial(algebra)
   mons = Monomial[representation.frame..., id_mon]
   terms = Dict{Tuple{Monomial,Monomial},T}()
@@ -336,39 +754,34 @@ function finite_sylvester_candidates(
   cand_H = AlgebraOperator{T,R}[]
   cand_C = Tuple{Int,Int,Bool}[]
   Y_mats = Matrix{T}[]
-  zero_frame = exact_zeros(T, n, n)
   for h in hermitian_generators(representation, selected)
     push!(cand_H, h)
     push!(cand_C, (0, 0, false))
-    push!(
-      Y_mats,
-      level_superoperator_matrix(
-        algebra, native_gksl(representation, h, zero_frame), family.d
-      ),
-    )
+    H_mat = exact_zeros(T, family.d, family.d)
+    for (mon, c) in h.terms
+      iszero(c) && continue
+      H_mat += c * level_monomial_matrix(algebra, mon)
+    end
+    push!(Y_mats, level_hamiltonian_matrix(H_mat))
   end
   empty_H = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
   for i in 1:m, j in i:m
     μ, ν = sub[i], sub[j]
-    F = frame_operator(representation, μ)
-    Gd = adjoint(frame_operator(representation, ν))
-    norm1 = Gd * F
-    D1 = sandwich(F, Gd) - (1 // 2) * left_action(norm1) - (1 // 2) * right_action(norm1)
+    F_mat = family.frame_mats[μ]
+    G_mat = family.frame_mats[ν]
+    D1 = level_dissipator_matrix(F_mat, G_mat)
     if i == j
       push!(cand_H, empty_H)
       push!(cand_C, (i, i, false))
-      push!(Y_mats, level_superoperator_matrix(algebra, D1, family.d))
+      push!(Y_mats, D1)
     else
-      G = frame_operator(representation, ν)
-      Fd = adjoint(frame_operator(representation, μ))
-      norm2 = Fd * G
-      D2 = sandwich(G, Fd) - (1 // 2) * left_action(norm2) - (1 // 2) * right_action(norm2)
+      D2 = level_dissipator_matrix(G_mat, F_mat)
       push!(cand_H, empty_H)
       push!(cand_C, (i, j, false))
-      push!(Y_mats, level_superoperator_matrix(algebra, D1 + D2, family.d))
+      push!(Y_mats, D1 + D2)
       push!(cand_H, empty_H)
       push!(cand_C, (i, j, true))
-      push!(Y_mats, level_superoperator_matrix(algebra, im * D1 - im * D2, family.d))
+      push!(Y_mats, im * D1 - im * D2)
     end
   end
   return cand_H, cand_C, Y_mats
