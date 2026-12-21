@@ -13,7 +13,7 @@ Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
 [compat]
 LinearAlgebra = "1"
-Nemo = "0.56, 0.57"
+Nemo = "0.56, 0.57, 0.58"
 Reexport = "1.2"
 SciMLPublic = "1"
 SecondQuantizedAlgebra = "0.15"
