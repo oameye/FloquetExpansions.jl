@@ -873,6 +873,8 @@ function native_order_step(
   weights::AbstractVector{<:Number},
   order::Int,
   last_order::Int,
+  use_catalyst::Bool=false,
+  has_catalyst::Bool=false,
 )
   try
     return native_static_step(
@@ -880,6 +882,19 @@ function native_order_step(
     )
   catch error
     error isa Union{NativePositivityError,ParameterSignError} || rethrow()
+    if use_catalyst &&
+      error isa NativePositivityError &&
+      representation isa AlgebraicLiouvilleRepresentation
+      sites = representation.algebra.sites
+      if !has_catalyst && order >= 6 && length(sites) == 1 && sites[1].kind == BOSON_SITE
+        throw(CatalystRetryError(order))
+      end
+      anchored = try_active_anchored_step(
+        representation, L0, residual, known, active, weights, min(order - 1, 5)
+      )
+      isnothing(anchored) || return anchored
+      order >= 6 && throw(CatalystRetryError(order))
+    end
     return native_terminal_order_step(
       representation, L0, residual, known, active, weights, order, last_order, error
     )

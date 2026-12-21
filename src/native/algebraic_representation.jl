@@ -239,6 +239,14 @@ function algebraic_gauge_directions(
 end
 
 function native_gauge_families(representation::AlgebraicLiouvilleRepresentation, L0)
+  algebra = representation.algebra
+  if is_pure_level_algebra(algebra)
+    d = level_hilbert_dimension(algebra)
+    d >= 3 && return FiniteSylvesterFamily(representation, L0)
+    return [
+      native_gauge_family(representation, algebraic_gauge_directions(representation, 1), L0)
+    ]
+  end
   return [
     native_gauge_family(
       representation, algebraic_gauge_directions(representation, degree), L0

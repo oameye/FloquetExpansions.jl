@@ -83,7 +83,7 @@ end
 VanVleck(; algorithm::ExpansionAlgorithm=HoriDeprit()) = VanVleck(algorithm)
 
 """
-    GKSLNormalForm(; algorithm=HoriDeprit(), negative=())
+    GKSLNormalForm(; algorithm=HoriDeprit(), negative=(), catalyst=nothing)
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the
 van Vleck micromotion, chosen order by order so that every truncation of the effective generator
@@ -130,10 +130,16 @@ continuity.
 - An order with no static gauge of polynomial degree at most three is solved at the last
   retained order by a formal terminal isospectral gauge whenever the averaged generator is
   a globally non-resonant single-mode bosonic ladder with positive one-photon loss (and
-  optional multi-photon loss). In that case the effective generator, channels, and spectrum
-  through `order - 1` remain exact and of GKSL form, while `micromotion` is available only
-  for orders `1:(order - 2)` because the terminal static gauge has no finite polynomial
-  representation. Any other obstruction throws an `ArgumentError`; lower the requested order.
+  optional multi-photon or thermal loss), a factorized multi-mode bosonic ladder, or a
+  dispersive cavity-qubit ladder. In that case the effective generator, channels, and
+  spectrum through `order - 1` remain exact and of GKSL form, while `micromotion` is
+  available only for orders `1:(order - 2)` because the terminal static gauge has no finite
+  polynomial representation. Passing a positive rational `catalyst` (for example
+  `catalyst=1 // 100`) instead injects an active-catalyzed birth direction at order
+  `n - 2` and uses active-anchored higher-degree polynomial gauges to stay polynomial
+  (preserving `micromotion` and continuing past the first non-polynomial order) at the cost
+  of a gauge-dependent channel rate proportional to `catalyst`. Any other obstruction
+  throws an `ArgumentError`; lower the requested order.
 - [`positive_completion`](@ref) throws on the result, which is already of GKSL form.
 
 # References
@@ -178,13 +184,32 @@ julia> channels(x)[2]
 𝒟[a * a - 2 * a' * a] => (2(F^2)*κ*(χ^2)) / (ω^4)
 ```
 """
-struct GKSLNormalForm{A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}}} <: Gauge
+struct GKSLNormalForm{
+  A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}},C<:Union{Nothing,Rational{BigInt}}
+} <: Gauge
   algorithm::A
   negative::N
+  catalyst::C
 end
 
-function GKSLNormalForm(; algorithm::ExpansionAlgorithm=HoriDeprit(), negative=())
-  return GKSLNormalForm(algorithm, Tuple(Symbolics.Num(p) for p in negative))
+function GKSLNormalForm(
+  algorithm::A, negative::N
+) where {A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}}}
+  return GKSLNormalForm(algorithm, negative, nothing)
+end
+
+function GKSLNormalForm(;
+  algorithm::ExpansionAlgorithm=HoriDeprit(),
+  negative=(),
+  catalyst::Union{Nothing,Rational}=nothing,
+)
+  cat = if isnothing(catalyst)
+    nothing
+  else
+    catalyst > 0 || throw(ArgumentError("catalyst must be a strictly positive rational"))
+    Rational{BigInt}(catalyst)
+  end
+  return GKSLNormalForm(algorithm, Tuple(Symbolics.Num(p) for p in negative), cat)
 end
 
 """

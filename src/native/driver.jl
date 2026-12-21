@@ -36,9 +36,10 @@ function native_expansion_data(
   generator::PeriodicGenerator{SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
+  catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 ) where {T}
   return native_expansion_data(
-    SQALowering{T}(generator), algorithm, generator, N, gauge_degree
+    SQALowering{T}(generator), algorithm, generator, N, gauge_degree, catalyst
   )
 end
 
@@ -48,18 +49,21 @@ function native_expansion_data(
   generator::PeriodicGenerator{SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
+  catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 )
   L = lower_generator(lowering, generator)
   haskey(L, 0) || (L[0] = lower_liouvillian(lowering, zero(SQA.SuperOperator)))
   input_degree = native_input_degree(lowering, L)
-  bound = (N + 1) * (input_degree + gauge_degree)
+  bound = (N + 1) * (input_degree + gauge_degree + (isnothing(catalyst) ? 0 : 2))
   for degree in (input_degree + N):2:bound
     representation = AlgebraicLiouvilleRepresentation(
       lowering.algebra, degree, gauge_degree
     )
     leading, weights = native_leading_channels(representation, L[0])
     try
-      recurrence = native_recurrence(algorithm, representation, L, leading, weights, N)
+      recurrence = native_recurrence(
+        algorithm, representation, L, leading, weights, N, catalyst
+      )
       return NativeExpansionData(lowering, representation, recurrence)
     catch error
       error isa NativeFrameError || rethrow()
@@ -73,10 +77,16 @@ function native_expansion_data(
   generator::PeriodicGenerator{SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
+  catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 )
+  if !isnothing(catalyst) && N >= 6
+    return native_expansion_data(
+      Complex{Rational{BigInt}}, algorithm, generator, N, gauge_degree, catalyst
+    )
+  end
   try
     return native_expansion_data(
-      Complex{Rational{Int128}}, algorithm, generator, N, gauge_degree
+      Complex{Rational{Int128}}, algorithm, generator, N, gauge_degree, catalyst
     )
   catch error
     error isa Union{OverflowError,InexactError} || rethrow()
@@ -87,6 +97,7 @@ function native_expansion_data(
       generator,
       N,
       gauge_degree,
+      catalyst,
     )
   end
 end

@@ -242,8 +242,9 @@ function native_expansion_data(
   generator::PeriodicGenerator{SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
+  catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 )
-  return native_expansion_data(algorithm, generator, N, gauge_degree)
+  return native_expansion_data(algorithm, generator, N, gauge_degree, catalyst)
 end
 
 function native_expansion_data(
@@ -252,12 +253,13 @@ function native_expansion_data(
   generator::PeriodicGenerator{SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
+  catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 )
   T = Complex{ParameterScalar}
   values = T[s * parameter_variable(i) for (i, s) in pairs(coefficients.signs)]
   lowering = SQALowering{T}(generator, coefficients.parameters, values)
   try
-    return native_expansion_data(lowering, algorithm, generator, N, gauge_degree)
+    return native_expansion_data(lowering, algorithm, generator, N, gauge_degree, catalyst)
   catch error
     error isa ParameterSignError || rethrow()
     value = parameter_coefficient(coefficients, error.value)

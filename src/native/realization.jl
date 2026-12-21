@@ -188,7 +188,12 @@ function floquet_expansion_impl(
   coefficients = native_coefficients(generator, gauge.negative)
   data = try
     native_expansion_data(
-      coefficients, gauge.algorithm, generator, order - 1, NATIVE_GAUGE_DEGREE
+      coefficients,
+      gauge.algorithm,
+      generator,
+      order - 1,
+      NATIVE_GAUGE_DEGREE,
+      gauge.catalyst,
     )
   catch error
     error isa NativePositivityError || rethrow()

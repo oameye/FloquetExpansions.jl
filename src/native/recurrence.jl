@@ -246,6 +246,8 @@ mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
   last_order::Int
   formal_terminal::Bool
   terminal_defect::X
+  catalysts::Dict{Int,X}
+  use_catalyst::Bool
 end
 
 function static_slot!(slot::GKSLSlot, order::Int, Vhat)
@@ -263,7 +265,28 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
     rates,
     order,
     slot.last_order,
+    slot.use_catalyst,
+    haskey(slot.catalysts, order - 2),
   )
+  if haskey(slot.catalysts, order)
+    S_cat = slot.catalysts[order]
+    E_cat = step.E + native_commutator(slot.L0, S_cat)
+    S_total = step.S + S_cat
+    empty_family = NativeGaugeFamily(
+      typeof(slot.L0)[],
+      typeof(known)[],
+      exact_zeros(typeof(real(one(eltype(known)))), 0, 0),
+    )
+    sol = native_slot_solve(
+      representation,
+      native_kossakowski(representation, E_cat),
+      known,
+      active,
+      rates,
+      empty_family,
+    )
+    step = NativeStaticStep(E_cat, S_total, native_hamiltonian(representation, E_cat), sol)
+  end
   if step.formal
     slot.formal_terminal = true
     slot.terminal_defect = step.defect
@@ -350,19 +373,59 @@ function native_recurrence(
   leading::AbstractMatrix{T},
   weights::AbstractVector{<:Number},
   N::Int,
+  catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 ) where {X,T<:Number}
   N >= 0 || throw(ArgumentError("retained order must be nonnegative"))
   haskey(L, 0) || throw(ArgumentError("the averaged generator harmonic L_0 is required"))
   L0 = L[0]
   dimension = size(leading, 1)
-  channels = initial_native_channels(leading, weights)
-  check_native_coefficient(representation, L0, channels, 0, dimension)
+  channels0 = initial_native_channels(leading, weights)
+  check_native_coefficient(representation, L0, channels0, 0, dimension)
   check_gksl_form(representation, L0)
 
-  H = [native_hamiltonian(representation, L0)]
-  N == 0 && return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels)
+  H0 = native_hamiltonian(representation, L0)
+  N == 0 && return NativeRecurrence(X[L0], X[], [H0], initial_kick(algorithm, L), channels0)
   families = native_gauge_families(representation, L0)
-  slot = GKSLSlot(representation, families, L0, H, channels, dimension, N, false, zero(L0))
-  E, S, kick = floquet_recurrence(algorithm, L, N, slot)
-  return NativeRecurrence(E, S, H, kick, channels, slot.formal_terminal)
+  catalysts = Dict{Int,X}()
+  use_cat = !isnothing(catalyst)
+  while true
+    channels = initial_native_channels(leading, weights)
+    H = [H0]
+    slot = GKSLSlot(
+      representation,
+      families,
+      L0,
+      H,
+      channels,
+      dimension,
+      N,
+      false,
+      zero(L0),
+      catalysts,
+      use_cat,
+    )
+    try
+      E, S, kick = floquet_recurrence(algorithm, L, N, slot)
+      return NativeRecurrence(E, S, H, kick, channels, slot.formal_terminal)
+    catch error
+      error isa CatalystRetryError || rethrow()
+      m_cat = error.failed_order - 2
+      if !isnothing(catalyst) &&
+        m_cat >= 2 &&
+        !haskey(catalysts, m_cat) &&
+        representation isa AlgebraicLiouvilleRepresentation
+        S_cat = build_active_catalyst(representation, leading, catalyst)
+        if !isnothing(S_cat)
+          catalysts[m_cat] = S_cat
+          continue
+        end
+      end
+      throw(
+        ArgumentError(
+          "order $(N + 1) of the GKSL normal form could not be closed polynomially at " *
+          "retained order $(error.failed_order) even with active-catalyzed birth",
+        ),
+      )
+    end
+  end
 end
