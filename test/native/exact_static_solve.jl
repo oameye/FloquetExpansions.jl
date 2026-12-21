@@ -165,4 +165,77 @@ end
   @test_throws FE.NativePositivityError FE.native_exact_static_solve(
     Q[-1 0; 0 -1], zero2, empty_active, R[], [Q[-1 0; 0 1]], G, Γ
   )
+
+  G3 = Matrix{Q}(I, 3, 3)
+  zero3 = zeros(Q, 3, 3)
+  empty_active3 = zeros(Q, 3, 0)
+  singleton_face = FE.native_exact_static_solve(
+    Q[0 1 0; 1 1 0; 0 0 2], zero3, empty_active3, R[], [Q[0 1 0; 1 0 0; 0 0 1]], G3, Γ
+  )
+  @test singleton_face.coordinates == R[-1]
+  @test FE.exact_is_psd(singleton_face.dark_residual, R)
+
+  u_star = R(-137 // 1009)
+  F_rot = Q[1 1 1; 1 1 -1; 1 -1 1]
+  P_rot = Q[1 1 0; 1 1 0; 0 0 2] - u_star * F_rot
+  boundary_only = FE.native_exact_static_solve(
+    P_rot, zero3, empty_active3, R[], [F_rot], G3, Γ
+  )
+  @test boundary_only.coordinates == R[u_star]
+  @test FE.exact_is_psd(boundary_only.dark_residual, R)
+
+  Γ2 = Matrix{R}(I, 2, 2)
+  scale_gap = FE.native_exact_static_solve(
+    Q[0 0; 0 -1], zero2, empty_active, R[], [Q[10^11 0; 0 0], Q[0 0; 0 1]], G, Γ2
+  )
+  @test FE.exact_is_psd(scale_gap.dark_residual, R)
+
+  tiny_dir = FE.native_exact_static_solve(
+    Q[-1 0; 0 -1], zero2, empty_active, R[], [Q[1 // 10^11 0; 0 1 // 10^11]], G, Γ
+  )
+  @test FE.exact_is_psd(tiny_dir.dark_residual, R)
+
+  canonical_start = FE.native_exact_static_solve(
+    Q[5 1; 1 -1], zero2, empty_active, R[], [Q[1 0; 0 0], Q[0 0; 0 1]], G, Γ2
+  )
+  @test FE.exact_is_psd(canonical_start.dark_residual, R)
+  @test canonical_start.dark_residual == Q[1 1; 1 1]
+  @test length(canonical_start.newborn_weights) == 1
+
+  p2 = FE.parameter_variable(2)
+  @test FE.exact_definitely_positive(p1^2 - p1 * p2 + p2^2)
+  @test FE.exact_definitely_positive(1 - p1 + p1^2)
+
+  sym_indef = FE.native_exact_static_solve(
+    CS[10 * p1 p1; p1 -2 * p1],
+    FE.exact_zeros(CS, 2, 2),
+    FE.exact_zeros(CS, 2, 0),
+    PS[],
+    [CS[-1 0; 0 1]],
+    Matrix{CS}(I, 2, 2),
+    Matrix{PS}(I, 1, 1),
+  )
+  @test FE.exact_is_psd(sym_indef.dark_residual, PS)
+
+  sym_basis_pd = FE.native_exact_static_solve(
+    CS[-1 0 0; 0 -1 0; 0 0 -1],
+    FE.exact_zeros(CS, 3, 3),
+    FE.exact_zeros(CS, 3, 0),
+    PS[],
+    [CS[1 0 0; 0 1 0; 0 0 100], CS[2 0 0; 0 -1 0; 0 0 0]],
+    Matrix{CS}(I, 3, 3),
+    Matrix{PS}(I, 2, 2),
+  )
+  @test FE.exact_is_psd(sym_basis_pd.dark_residual, PS)
+
+  sym_scaled = FE.native_exact_static_solve(
+    CS[-p1^2 0; 0 -p1^2],
+    FE.exact_zeros(CS, 2, 2),
+    FE.exact_zeros(CS, 2, 0),
+    PS[],
+    [CS[p2 0; 0 p2]],
+    Matrix{CS}(I, 2, 2),
+    Matrix{PS}(I, 1, 1),
+  )
+  @test FE.exact_is_psd(sym_scaled.dark_residual, PS)
 end

@@ -240,7 +240,7 @@ function native_floquet_expansion(
     support_matrix(graded, support, wd, coefficients),
     SQA.liouvillian(H, first.(jumps); rates=last.(jumps)),
     native_positivity_conditions(coefficients, wd),
-    native_regularity_conditions(coefficients, data, harmonics),
+    native_regularity_conditions(coefficients, data, harmonics[1:polynomial_orders]),
     data,
     H,
     finite,

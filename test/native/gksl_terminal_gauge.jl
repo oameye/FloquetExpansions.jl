@@ -290,7 +290,7 @@ end
   @test_throws "single bosonic site" FE.extract_boson_ladder(representation, L0)
 
   single_algebra = FE.OperatorAlgebra{Complex{Rational{Int128}}}([site])
-  single_rep = FE.AlgebraicLiouvilleRepresentation(single_algebra, 2, 1)
+  single_rep = FE.AlgebraicLiouvilleRepresentation(single_algebra, 3, 1)
   pure_two_photon = FE.native_gksl(
     single_rep,
     FE.algebra_operator(single_algebra, [([1, 1], 1), ([2, 2], 1)]),
@@ -302,7 +302,59 @@ end
     end,
   )
   ladder_2ph = FE.extract_boson_ladder(single_rep, pure_two_photon)
-  @test_throws "lacks positive one-photon loss" FE.certify_intra_sector_nonresonance(
-    ladder_2ph
+  @test FE.certify_intra_sector_nonresonance(ladder_2ph)
+  @test FE.certify_two_photon_kerr_nonresonant(1 // 1, 1 // 1, 2 // 1, 1 // 1, Set([1, 2]))
+  @test_throws "congruence period" FE.certify_dephasing_kerr_nonresonant(
+    1 // (2^32 - 1), 1 // 1, 1 // 1, 1 // (2^32 + 1), Set([1])
   )
+
+  pure_three_photon = FE.native_gksl(
+    single_rep,
+    FE.algebra_operator(single_algebra, [([1, 1], 1), ([2, 2], 1)]),
+    let C = FE.exact_zeros(
+        Complex{Rational{Int128}}, length(single_rep.frame), length(single_rep.frame)
+      )
+      C[single_rep.index[[0, 3]], single_rep.index[[0, 3]]] = 1
+      C
+    end,
+  )
+  ladder_3ph = FE.extract_boson_ladder(single_rep, pure_three_photon)
+  @test_throws "multi-dimensional steady-state manifold" FE.certify_intra_sector_nonresonance(
+    ladder_3ph
+  )
+
+  pure_kerr_sym = floquet_expansion(
+    hamiltonian_action(χ * A' * A * A' * A + F * (A + A') * cos(ω * t)) + κ * dissipator(A),
+    ω,
+    t,
+    GKSLNormalForm(; algorithm=BlochFeshbach()),
+    7,
+  )
+  @test same_map(
+    effective_generator(pure_kerr_sym), SQA.SuperOperator(Lindbladian(pure_kerr_sym))
+  )
+
+  T_r = Complex{Rational{Int128}}
+  enlarge_rep = FE.AlgebraicLiouvilleRepresentation(single_algebra, 3, 1)
+  n_e = length(enlarge_rep.frame)
+  L0_e = FE.native_gksl(
+    enlarge_rep,
+    FE.algebra_operator(single_algebra, [([1, 1], T_r(1 // 2)), ([2, 2], T_r(3 // 10))]),
+    let C = FE.exact_zeros(T_r, n_e, n_e)
+      C[enlarge_rep.index[[0, 1]], enlarge_rep.index[[0, 1]]] = T_r(4 // 5)
+      C
+    end,
+  )
+  C_neg = FE.exact_zeros(T_r, n_e, n_e)
+  C_neg[enlarge_rep.index[[0, 2]], enlarge_rep.index[[0, 2]]] = -one(T_r)
+  residual_e = FE.native_gksl(
+    enlarge_rep, FE.AlgebraOperator{T_r,Rational{Int128}}(single_algebra, Dict()), C_neg
+  )
+  active_e = FE.exact_zeros(T_r, n_e, 1)
+  active_e[enlarge_rep.index[[0, 1]], 1] = one(T_r)
+  step_e = FE.native_terminal_static_step(
+    enlarge_rep, L0_e, residual_e, FE.exact_zeros(T_r, n_e, n_e), active_e, [4 // 5]
+  )
+  @test isempty(step_e.solution.newborn_weights)
+  @test FE.exact_is_psd(step_e.solution.dark_residual, Rational{Int128})
 end

@@ -389,6 +389,41 @@ function exact_facial_kernel(current::Matrix{T}, fixed::Vector{Int}, ::Type{R}) 
   return exact_columns(T, length(fixed), exact_nullspace(block))
 end
 
+function exact_definitely_positive(x)
+  try
+    return x > 0
+  catch error
+    error isa ParameterSignError || rethrow()
+    return false
+  end
+end
+
+function exact_definitely_nonnegative(x)
+  iszero(x) && return true
+  return exact_definitely_positive(x)
+end
+
+function exact_definitely_negative(x)
+  return exact_definitely_positive(-x)
+end
+
+function exact_zero_singletons(
+  current::Matrix{T}, free::Vector{Matrix{T}}, ::Type{R}
+) where {T,R}
+  n = size(current, 1)
+  zeros_idx = Int[]
+  for i in 1:n
+    all(iszero(F[i, i]) for F in free) || continue
+    if iszero(current[i, i])
+      push!(zeros_idx, i)
+    else
+      exact_is_psd(current[i:i, i:i], R) ||
+        throw(NativePositivityError("no PSD lift exists in this static gauge family"))
+    end
+  end
+  return zeros_idx
+end
+
 function exact_facial_constraints(
   P0::Matrix{T}, J::Vector{Matrix{T}}, x0::Vector{R}, Z::Matrix{R}, ::Type{R}
 ) where {T,R}
@@ -396,8 +431,14 @@ function exact_facial_constraints(
   free = exact_free_directions(J, Z, n)
   current = P0 + exact_combination(J, x0, n)
   while true
-    fixed = exact_fixed_block(free, n)
-    N = exact_facial_kernel(current, fixed, R)
+    singletons = exact_zero_singletons(current, free, R)
+    if !isempty(singletons)
+      fixed = singletons
+      N = Matrix{T}(LinearAlgebra.I, length(fixed), length(fixed))
+    else
+      fixed = exact_fixed_block(free, n)
+      N = exact_facial_kernel(current, fixed, R)
+    end
     size(N, 2) == 0 && break
     height = 2 * n * size(N, 2)
     rows = exact_coordinate_columns(free, fixed, N, R, height)
@@ -562,10 +603,116 @@ function exact_gershgorin_target(Pb::Matrix{T}, ::Type{R}) where {T,R}
   return target
 end
 
+function exact_try_diagonal_1d(Pb::Matrix{T}, F1::Matrix{T}, ::Type{R}) where {T,R}
+  m = size(Pb, 1)
+  has_lo = false
+  has_hi = false
+  lo = zero(R)
+  hi = zero(R)
+  for i in 1:m
+    b = real(F1[i, i])
+    iszero(b) && continue
+    bound = -real(Pb[i, i]) / b
+    if exact_definitely_positive(b)
+      if !has_lo || exact_definitely_positive(bound - lo)
+        lo = bound
+        has_lo = true
+      end
+    elseif exact_definitely_negative(b)
+      if !has_hi || exact_definitely_positive(hi - bound)
+        hi = bound
+        has_hi = true
+      end
+    end
+  end
+  if has_lo && has_hi
+    for u in ((lo + hi) / 2, lo, hi)
+      ok, _ = exact_try_psd(Pb + u * F1, R)
+      ok && return R[u]
+    end
+  elseif has_lo
+    for u in (lo, lo + one(R))
+      ok, _ = exact_try_psd(Pb + u * F1, R)
+      ok && return R[u]
+    end
+  elseif has_hi
+    for u in (hi, hi - one(R))
+      ok, _ = exact_try_psd(Pb + u * F1, R)
+      ok && return R[u]
+    end
+  end
+  return nothing
+end
+
+function exact_closed_gershgorin_scale(Pb::Matrix{T}, D::Matrix{T}, ::Type{R}) where {T,R}
+  m = size(Pb, 1)
+  total = zero(R)
+  for i in 1:m
+    off = zero(R)
+    for j in 1:m
+      i == j && continue
+      iszero(D[i, j]) && continue
+      off += exact_complex_majorant(D[i, j])
+    end
+    margin = real(D[i, i]) - off
+    exact_definitely_positive(margin) || return nothing
+    radius = zero(R)
+    for j in 1:m
+      iszero(Pb[i, j]) && continue
+      radius += exact_complex_majorant(Pb[i, j])
+    end
+    ratio = radius / margin
+    if R <: Rational
+      ratio > total && (total = ratio)
+    else
+      total += ratio
+    end
+  end
+  return iszero(total) ? one(R) : total
+end
+
+function exact_lift_along_direction(
+  Pb::Matrix{T}, D::Matrix{T}, w::Vector{R}, ::Type{R}
+) where {T,R}
+  exact_is_positive_definite(D, R) || return nothing
+  t_closed = exact_closed_gershgorin_scale(Pb, D, R)
+  if !isnothing(t_closed)
+    ok, _ = exact_try_psd(Pb + t_closed * D, R)
+    if ok
+      t = exact_shrink_lift(Pb, D, t_closed, R)
+      return R[t * wk for wk in w]
+    end
+  end
+  t = one(R)
+  for _ in 1:60
+    ok, _ = exact_try_psd(Pb + t * D, R)
+    if ok
+      t = exact_shrink_lift(Pb, D, t, R)
+      return R[t * wk for wk in w]
+    end
+    t = t + t
+  end
+  return nothing
+end
+
 function exact_algebraic_psd_lift(
   Pb::Matrix{T}, Fa::Vector{Matrix{T}}, ::Type{R}
 ) where {T,R}
   m = size(Pb, 1)
+  d = length(Fa)
+  if d == 1
+    found = exact_try_diagonal_1d(Pb, Fa[1], R)
+    isnothing(found) || return found
+  end
+  for k in 1:d
+    for sgn in (one(R), -one(R))
+      w = exact_zeros(R, d)
+      w[k] = sgn
+      D = sgn == one(R) ? Fa[k] : -Fa[k]
+      lifted = exact_lift_along_direction(Pb, D, w, R)
+      isnothing(lifted) || return lifted
+    end
+  end
   Im = Matrix{T}(LinearAlgebra.I, m, m)
   target = exact_gershgorin_target(Pb, R)
   for rhs_target in (target, Im)
@@ -574,21 +721,15 @@ function exact_algebraic_psd_lift(
     isnothing(solved) && continue
     w, _ = solved
     D = exact_combination(Fa, w, m)
-    exact_is_positive_definite(D, R) || continue
-    t = one(R)
-    for _ in 1:60
-      ok, _ = exact_try_psd(Pb + t * D, R)
-      if ok
-        t = exact_shrink_lift(Pb, D, t, R)
-        return R[t * wk for wk in w]
-      end
-      t = t + t
-    end
+    lifted = exact_lift_along_direction(Pb, D, w, R)
+    isnothing(lifted) || return lifted
   end
   return nothing
 end
 
-function exact_numeric_psd_search(::Matrix{T}, ::Vector{Matrix{T}}, ::Type{R}) where {T,R}
+function exact_numeric_psd_search(
+  ::Matrix{T}, ::Vector{Matrix{T}}, ::Matrix{T}, ::Matrix{R}, ::Type{R}
+) where {T,R}
   return nothing
 end
 
@@ -601,29 +742,74 @@ function float_hermitian(M::Matrix{T}) where {T}
   return (H + Matrix(H')) / 2
 end
 
-function float_independent_subset(Ff::Vector{Matrix{ComplexF64}})
-  isempty(Ff) && return Int[]
+function float_hermitian_vec(M::Matrix{ComplexF64})
+  m = size(M, 1)
+  v = Vector{Float64}(undef, m * m)
+  idx = 0
+  s2 = sqrt(2.0)
+  for i in 1:m
+    idx += 1
+    v[idx] = real(M[i, i])
+  end
+  for j in 1:m, i in 1:(j - 1)
+    idx += 1
+    v[idx] = s2 * real(M[i, j])
+    idx += 1
+    v[idx] = s2 * imag(M[i, j])
+  end
+  return v
+end
+
+function float_unvec_hermitian(v::Vector{Float64}, m::Int)
+  M = zeros(ComplexF64, m, m)
+  idx = 0
+  inv_s2 = inv(sqrt(2.0))
+  for i in 1:m
+    idx += 1
+    M[i, i] = ComplexF64(v[idx], 0.0)
+  end
+  for j in 1:m, i in 1:(j - 1)
+    idx += 1
+    re = v[idx] * inv_s2
+    idx += 1
+    imv = v[idx] * inv_s2
+    M[i, j] = ComplexF64(re, imv)
+    M[j, i] = ComplexF64(re, -imv)
+  end
+  return M
+end
+
+function float_normalized_basis(Ff::Vector{Matrix{ComplexF64}})
+  isempty(Ff) && return Int[], Float64[], Matrix{Float64}(undef, 0, 0)
   m = size(Ff[1], 1)
-  d = length(Ff)
-  cols = Matrix{Float64}(undef, 2 * m^2, d)
+  nz = Int[]
+  norms = Float64[]
   for (k, Fk) in pairs(Ff)
-    idx = 0
-    for j in 1:m, i in 1:m
-      idx += 1
-      cols[idx, k] = real(Fk[i, j])
-      cols[m ^ 2 + idx, k] = imag(Fk[i, j])
+    nrm = LinearAlgebra.norm(Fk)
+    if nrm > 0.0
+      push!(nz, k)
+      push!(norms, nrm)
     end
+  end
+  isempty(nz) && return Int[], Float64[], Matrix{Float64}(undef, m * m, 0)
+  cols = Matrix{Float64}(undef, m * m, length(nz))
+  for (j, idx) in pairs(nz)
+    cols[:, j] = float_hermitian_vec(Ff[idx]) ./ norms[j]
   end
   F = LinearAlgebra.qr(cols, LinearAlgebra.ColumnNorm())
   r = size(F.R, 1)
   scale = r > 0 ? abs(F.R[1, 1]) : 0.0
-  scale == 0.0 && return Int[]
+  scale == 0.0 && return Int[], Float64[], Matrix{Float64}(undef, m * m, 0)
   rank = 0
-  for i in 1:min(r, d)
+  for i in 1:min(r, length(nz))
     abs(F.R[i, i]) > 1.0e-10 * scale || break
     rank = i
   end
-  return sort!(F.p[1:rank])
+  sel = sort!(F.p[1:rank])
+  basis = nz[sel]
+  basis_norms = norms[sel]
+  Q = Matrix(LinearAlgebra.qr(cols[:, sel]).Q)
+  return basis, basis_norms, Q
 end
 
 function float_trace_product(A::Matrix{ComplexF64}, B::Matrix{ComplexF64})
@@ -633,6 +819,17 @@ function float_trace_product(A::Matrix{ComplexF64}, B::Matrix{ComplexF64})
     acc += real(A[i, j] * B[j, i])
   end
   return acc
+end
+
+function has_farkas_certificate(
+  Y::Matrix{ComplexF64}, Q::Matrix{Float64}, Pf::Matrix{ComplexF64}
+)
+  m = size(Pf, 1)
+  yv = float_hermitian_vec(Y)
+  y_perp = size(Q, 2) == 0 ? yv : yv - Q * (Q' * yv)
+  Yp = float_unvec_hermitian(y_perp, m)
+  LinearAlgebra.eigmin(LinearAlgebra.Hermitian(Yp)) > 1.0e-11 || return false
+  return float_trace_product(Yp, Pf) < -1.0e-11
 end
 
 function exact_round_and_certify(
@@ -665,24 +862,31 @@ function barrier_value(M::Matrix{ComplexF64}, s::Float64, μ::Float64)
   return s - μ * LinearAlgebra.logdet(F)
 end
 
-function exact_numeric_psd_search(
-  Pb::Matrix{T}, Fa::Vector{Matrix{T}}, ::Type{R}
-) where {T,R<:Rational}
-  all_Ff = Matrix{ComplexF64}[float_hermitian(Fk) for Fk in Fa]
-  basis = float_independent_subset(all_Ff)
-  d = length(basis)
-  d == 0 && return nothing
-  m = size(Pb, 1)
-  Pf = float_hermitian(Pb)
-  Ff = all_Ff[basis]
+function objective_barrier_value(
+  M::Matrix{ComplexF64},
+  u::Vector{Float64},
+  b::Vector{Float64},
+  Q::Matrix{Float64},
+  μ::Float64,
+)
+  F = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M); check=false)
+  LinearAlgebra.issuccess(F) || return Inf
+  return LinearAlgebra.dot(b, u) + 0.5 * LinearAlgebra.dot(u, Q * u) -
+         μ * LinearAlgebra.logdet(F)
+end
+
+function barrier_phase1(
+  Pf::Matrix{ComplexF64}, Ff::Vector{Matrix{ComplexF64}}, Q::Matrix{Float64}
+)
+  m = size(Pf, 1)
+  d = length(Ff)
   u = zeros(Float64, d)
   s = max(0.0, -LinearAlgebra.eigmin(LinearAlgebra.Hermitian(Pf))) + 1.0
   Im = Matrix{ComplexF64}(LinearAlgebra.I, m, m)
   M = Pf + s * Im
   μ = 1.0
-  for _ in 1:12
-    converged = false
-    for _ in 1:14
+  for _ in 1:14
+    for _ in 1:16
       F = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M); check=false)
       LinearAlgebra.issuccess(F) || break
       Minv = inv(F)
@@ -713,10 +917,7 @@ function exact_numeric_psd_search(
         break
       end
       dec = -LinearAlgebra.dot(grad, step)
-      if dec <= 1.0e-10
-        converged = true
-        break
-      end
+      dec <= 1.0e-11 && break
       base_val = barrier_value(M, s, μ)
       α = 1.0
       accepted = false
@@ -736,25 +937,371 @@ function exact_numeric_psd_search(
         α *= 0.5
       end
       accepted || break
-      if s < -1.0e-9
-        certified = exact_round_and_certify(Pb, Fa, basis, u, R)
-        isnothing(certified) || return certified
-      end
+      s < -1.0e-8 && return :feasible, u, s, M, μ
     end
-    if converged && s - μ * m > 1.0e-7
-      return nothing
+    F = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M); check=false)
+    if LinearAlgebra.issuccess(F)
+      Y = μ * inv(F)
+      has_farkas_certificate(Y, Q, Pf) && return :infeasible, u, s, M, μ
     end
-    if s < 1.0e-7
-      certified = exact_round_and_certify(Pb, Fa, basis, u, R)
-      isnothing(certified) || return certified
-    end
+    s < -1.0e-8 && return :feasible, u, s, M, μ
     μ *= 0.25
   end
-  return exact_round_and_certify(Pb, Fa, basis, u, R)
+  return :boundary, u, s, M, μ
+end
+
+function barrier_phase2(
+  Pb::Matrix{T},
+  Fa::Vector{Matrix{T}},
+  basis::Vector{Int},
+  scales::Vector{Float64},
+  Pf::Matrix{ComplexF64},
+  Ff::Vector{Matrix{ComplexF64}},
+  Gf::Matrix{ComplexF64},
+  Γf::Matrix{Float64},
+  u_init::Vector{Float64},
+  ::Type{R},
+) where {T,R<:Rational}
+  m = size(Pf, 1)
+  d = length(Ff)
+  ε1 = 1.0e-3
+  ε2 = 1.0e-6
+  GFf = Matrix{ComplexF64}[Gf * Fk for Fk in Ff]
+  GPf = Gf * Pf
+  b_obj = Vector{Float64}(undef, d)
+  Q_obj = Matrix{Float64}(undef, d, d)
+  for i in 1:d
+    b_obj[i] = float_trace_product(Gf, Ff[i]) + ε1 * float_trace_product(GFf[i], GPf)
+    for j in 1:i
+      v = ε1 * float_trace_product(GFf[i], GFf[j]) + ε2 * Γf[i, j]
+      Q_obj[i, j] = v
+      Q_obj[j, i] = v
+    end
+  end
+  u = copy(u_init)
+  M = copy(Pf)
+  for k in 1:d
+    M .+= u[k] .* Ff[k]
+  end
+  best = exact_round_and_certify(Pb, Fa, basis, u .* scales, R)
+  best_val = if isnothing(best)
+    Inf
+  else
+    (LinearAlgebra.dot(b_obj, u) + 0.5 * LinearAlgebra.dot(u, Q_obj * u))
+  end
+  μ = 1.0
+  for _ in 1:10
+    for _ in 1:10
+      F = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M); check=false)
+      LinearAlgebra.issuccess(F) || break
+      Minv = inv(F)
+      MinvF = Matrix{ComplexF64}[Minv * Fk for Fk in Ff]
+      grad = b_obj + Q_obj * u
+      for k in 1:d
+        grad[k] -= μ * real(LinearAlgebra.tr(MinvF[k]))
+      end
+      H = copy(Q_obj)
+      for j in 1:d, i in 1:j
+        v = μ * float_trace_product(MinvF[i], MinvF[j])
+        H[i, j] += v
+        i == j || (H[j, i] += v)
+      end
+      for i in 1:d
+        H[i, i] += 1.0e-12
+      end
+      step = try
+        -(H \ grad)
+      catch
+        break
+      end
+      dec = -LinearAlgebra.dot(grad, step)
+      dec <= 1.0e-10 && break
+      base_val = objective_barrier_value(M, u, b_obj, Q_obj, μ)
+      α = 1.0
+      accepted = false
+      while α >= 1.0e-8
+        un = u + α * step
+        Mn = copy(Pf)
+        for k in 1:d
+          Mn .+= un[k] .* Ff[k]
+        end
+        val = objective_barrier_value(Mn, un, b_obj, Q_obj, μ)
+        if val < base_val
+          u, M = un, Mn
+          accepted = true
+          break
+        end
+        α *= 0.5
+      end
+      accepted || break
+    end
+    cand = exact_round_and_certify(Pb, Fa, basis, u .* scales, R)
+    if !isnothing(cand)
+      val = LinearAlgebra.dot(b_obj, u) + 0.5 * LinearAlgebra.dot(u, Q_obj * u)
+      if val < best_val
+        best = cand
+        best_val = val
+      end
+    end
+    μ *= 0.2
+  end
+  return best
+end
+
+function float_rref_rows(A::Matrix{ComplexF64})
+  M = copy(A)
+  rows, cols = size(M)
+  row = 1
+  for col in 1:cols
+    row > rows && break
+    best_r = row
+    best_v = abs(M[row, col])
+    for r in (row + 1):rows
+      v = abs(M[r, col])
+      if v > best_v
+        best_v = v
+        best_r = r
+      end
+    end
+    best_v <= 1.0e-7 && continue
+    if best_r != row
+      for c in 1:cols
+        M[row, c], M[best_r, c] = M[best_r, c], M[row, c]
+      end
+    end
+    piv = M[row, col]
+    for c in 1:cols
+      M[row, c] /= piv
+    end
+    for r in 1:rows
+      r == row && continue
+      fac = M[r, col]
+      abs(fac) <= 1.0e-14 && continue
+      for c in 1:cols
+        M[r, c] -= fac * M[row, c]
+      end
+    end
+    row += 1
+  end
+  return M[1:(row - 1), :]
+end
+
+function rationalize_complex_matrix(
+  U::Matrix{ComplexF64}, tol::Float64, ::Type{T}, ::Type{R}
+) where {T,R<:Rational}
+  rows, cols = size(U)
+  out = exact_zeros(T, rows, cols)
+  for j in 1:cols, i in 1:rows
+    try
+      re =
+        abs(real(U[i, j])) <= tol ? zero(R) : R(rationalize(BigInt, real(U[i, j]); tol=tol))
+      imv =
+        abs(imag(U[i, j])) <= tol ? zero(R) : R(rationalize(BigInt, imag(U[i, j]); tol=tol))
+      out[i, j] = T(re, imv)
+    catch error
+      error isa Union{OverflowError,InexactError} || rethrow()
+      return nothing
+    end
+  end
+  return out
+end
+
+function exact_certify_exposing_subspace(
+  Pb::Matrix{T},
+  Fa::Vector{Matrix{T}},
+  Uhat::Matrix{T},
+  M_num::Matrix{ComplexF64},
+  μ::Float64,
+  ::Type{R},
+) where {T,R<:Rational}
+  Ud = Matrix(Uhat')
+  P_sub = exact_mul(Ud, Pb, Uhat)
+  F_subs = Matrix{T}[exact_mul(Ud, Fk, Uhat) for Fk in Fa]
+  if iszero(P_sub) && all(iszero, F_subs)
+    return true
+  end
+  k = size(Uhat, 2)
+  basis_S = Matrix{T}[]
+  for i in 1:k
+    E = exact_zeros(T, k, k)
+    E[i, i] = one(T)
+    push!(basis_S, E)
+  end
+  for j in 1:k, i in 1:(j - 1)
+    Er = exact_zeros(T, k, k)
+    Er[i, j] = one(T)
+    Er[j, i] = one(T)
+    Ei = exact_zeros(T, k, k)
+    Ei[i, j] = im
+    Ei[j, i] = -im
+    push!(basis_S, Er, Ei)
+  end
+  nb = length(basis_S)
+  constraints = Matrix{T}[P_sub; F_subs...]
+  A = exact_zeros(R, length(constraints), nb)
+  for (r, C) in pairs(constraints)
+    entries = exact_nonzeros(C)
+    for (c, E) in pairs(basis_S)
+      A[r, c] = exact_trace_product(entries, E)
+    end
+  end
+  null_S = exact_nullspace(A)
+  isempty(null_S) && return false
+  F_ch = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M_num); check=false)
+  LinearAlgebra.issuccess(F_ch) || return false
+  Y_num = μ * inv(F_ch)
+  Uf = ComplexF64[ComplexF64(Float64(real(x)), Float64(imag(x))) for x in Uhat]
+  gram = Uf' * Uf
+  S_num = gram \ (Uf' * Y_num * Uf) / gram
+  S_num = (S_num + Matrix(S_num')) / 2
+  null_mats = Matrix{T}[exact_combination(basis_S, v, k) for v in null_S]
+  null_f = Matrix{ComplexF64}[float_hermitian(X) for X in null_mats]
+  cols = Matrix{Float64}(undef, k * k, length(null_f))
+  for (j, X) in pairs(null_f)
+    cols[:, j] = float_hermitian_vec(X)
+  end
+  coeffs = cols \ float_hermitian_vec(S_num)
+  for tol in (1.0e-2, 1.0e-5, 1.0e-8)
+    S_rat = exact_zeros(T, k, k)
+    ok = true
+    for (j, c) in pairs(coeffs)
+      try
+        q = R(rationalize(BigInt, c; tol=tol))
+        S_rat += q * null_mats[j]
+      catch error
+        error isa Union{OverflowError,InexactError} || rethrow()
+        ok = false
+        break
+      end
+    end
+    ok || continue
+    exact_is_positive_definite(S_rat, R) && return true
+  end
+  return false
+end
+
+function exact_ray_pullback(
+  Pb::Matrix{T}, Fa::Vector{Matrix{T}}, u::Vector{R}, ::Type{R}
+) where {T,R<:Rational}
+  m = size(Pb, 1)
+  ΔP = exact_combination(Fa, u, m)
+  iszero(ΔP) && return u
+  lo = zero(R)
+  hi = one(R)
+  for _ in 1:8
+    mid = (lo + hi) / 2
+    if exact_is_psd(Pb + mid * ΔP, R)
+      hi = mid
+    else
+      lo = mid
+    end
+  end
+  return R[hi * uk for uk in u]
+end
+
+function exact_numeric_psd_search(
+  Pb::Matrix{T},
+  Fa::Vector{Matrix{T}},
+  metric_sub::Matrix{T},
+  gauge_metric_sub::Matrix{R},
+  ::Type{R},
+) where {T,R<:Rational}
+  m0 = size(Pb, 1)
+  d0 = length(Fa)
+  d0 == 0 && return nothing
+  u_off = exact_zeros(R, d0)
+  Z_cur = Matrix{R}(LinearAlgebra.I, d0, d0)
+  Pb_cur = copy(Pb)
+  Fa_cur = copy(Fa)
+  G_cur = copy(metric_sub)
+  for _ in 1:m0
+    m_cur = size(Pb_cur, 1)
+    d_cur = length(Fa_cur)
+    (m_cur == 0 || d_cur == 0) && break
+    Pf_raw = float_hermitian(Pb_cur)
+    p_scale = max(1.0, LinearAlgebra.norm(Pf_raw))
+    Pf = Pf_raw ./ p_scale
+    all_Ff = Matrix{ComplexF64}[float_hermitian(Fk) for Fk in Fa_cur]
+    basis, basis_norms, Q = float_normalized_basis(all_Ff)
+    isempty(basis) && return nothing
+    Ff = Matrix{ComplexF64}[all_Ff[idx] ./ nrm for (idx, nrm) in zip(basis, basis_norms)]
+    scales = Float64[p_scale / nrm for nrm in basis_norms]
+    status, u_n, s, M, μ = barrier_phase1(Pf, Ff, Q)
+    status === :infeasible && return nothing
+    if status === :feasible
+      Gf_raw = float_hermitian(G_cur)
+      Gf = Gf_raw ./ max(1.0, LinearAlgebra.norm(Gf_raw))
+      Zb = Z_cur[:, basis]
+      Γ_sub = exact_mul(Matrix(transpose(Zb)), exact_mul(gauge_metric_sub, Zb))
+      Γf = Float64[
+        Float64(Γ_sub[i, j]) * scales[i] * scales[j] for
+        i in eachindex(basis), j in eachindex(basis)
+      ]
+      g_scale = max(1.0, LinearAlgebra.norm(Γf))
+      Γf ./= g_scale
+      cand = barrier_phase2(Pb_cur, Fa_cur, basis, scales, Pf, Ff, Gf, Γf, u_n, R)
+      if isnothing(cand)
+        cand = exact_round_and_certify(Pb_cur, Fa_cur, basis, u_n .* scales, R)
+      end
+      if !isnothing(cand)
+        full_u = u_off + exact_mul(Z_cur, cand)
+        return exact_ray_pullback(Pb, Fa, full_u, R)
+      end
+    end
+    cand = exact_round_and_certify(Pb_cur, Fa_cur, basis, u_n .* scales, R)
+    if !isnothing(cand)
+      full_u = u_off + exact_mul(Z_cur, cand)
+      return exact_ray_pullback(Pb, Fa, full_u, R)
+    end
+    ev = LinearAlgebra.eigen(LinearAlgebra.Hermitian(M))
+    thresh = max(1.0e-4, 100.0 * μ)
+    small_idx = Int[i for i in eachindex(ev.values) if ev.values[i] <= thresh]
+    (isempty(small_idx) || length(small_idx) >= m_cur) && return nothing
+    U_rref = Matrix(transpose(float_rref_rows(Matrix(transpose(ev.vectors[:, small_idx])))))
+    Uhat = nothing
+    for tol in (1.0e-3, 1.0e-5, 1.0e-8)
+      trial = rationalize_complex_matrix(U_rref, tol, T, R)
+      isnothing(trial) && continue
+      if exact_certify_exposing_subspace(Pb_cur, Fa_cur, trial, M, μ, R)
+        Uhat = trial
+        break
+      end
+    end
+    isnothing(Uhat) && return nothing
+    k_exp = size(Uhat, 2)
+    rows = exact_zeros(R, 2 * m_cur * k_exp, d_cur)
+    for (j, Fk) in pairs(Fa_cur)
+      rows[:, j] = exact_complex_coordinates(exact_mul(Fk, Uhat), R)
+    end
+    rhs = -exact_complex_coordinates(exact_mul(Pb_cur, Uhat), R)
+    solved = exact_rref_solve(rows, rhs)
+    isnothing(solved) && return nothing
+    y, reduced = solved
+    u_off = u_off + exact_mul(Z_cur, y)
+    Z_cur = exact_mul(Z_cur, reduced)
+    exact_is_psd(Pb + exact_combination(Fa, u_off, m0), R) && return u_off
+    size(Z_cur, 2) == 0 && return nothing
+    V_basis = exact_nullspace(Matrix(Uhat'))
+    isempty(V_basis) && return nothing
+    V = exact_columns(T, m_cur, V_basis)
+    Vd = Matrix(V')
+    P_next = Pb_cur + exact_combination(Fa_cur, y, m_cur)
+    Pb_cur = exact_mul(Vd, P_next, V)
+    G_cur = exact_mul(Vd, G_cur, V)
+    Fa_next = exact_free_directions(Fa_cur, reduced, m_cur)
+    Fa_cur = Matrix{T}[exact_mul(Vd, Fk, V) for Fk in Fa_next]
+  end
+  return nothing
 end
 
 function exact_psd_search(
-  P0::Matrix{T}, J::Vector{Matrix{T}}, x0::Vector{R}, Z::Matrix{R}, ::Type{R}
+  P0::Matrix{T},
+  J::Vector{Matrix{T}},
+  x0::Vector{R},
+  Z::Matrix{R},
+  metric::Matrix{T},
+  gauge_metric::Matrix{R},
+  ::Type{R},
 ) where {T,R}
   size(Z, 2) == 0 && return nothing
   n = size(P0, 1)
@@ -770,7 +1317,9 @@ function exact_psd_search(
   Za = Z[:, nz]
   lifted = exact_algebraic_psd_lift(Pb, Fa, R)
   isnothing(lifted) || return x0 + exact_mul(Za, lifted)
-  searched = exact_numeric_psd_search(Pb, Fa, R)
+  metric_sub = Matrix{T}(metric[support, support])
+  gauge_metric_sub = exact_mul(Matrix(transpose(Za)), exact_mul(gauge_metric, Za))
+  searched = exact_numeric_psd_search(Pb, Fa, metric_sub, gauge_metric_sub, R)
   isnothing(searched) || return x0 + exact_mul(Za, searched)
   return nothing
 end
@@ -791,7 +1340,7 @@ function exact_select_coordinates(
   ok, sign_error2 = exact_try_psd(P0 + exact_combination(J, cancelled, n), R)
   ok && return cancelled
   isnothing(sign_error) && (sign_error = sign_error2)
-  searched = exact_psd_search(P0, J, x0, Z, R)
+  searched = exact_psd_search(P0, J, coordinates, Z, metric, gauge_metric, R)
   isnothing(searched) || return searched
   isnothing(sign_error) || throw(sign_error)
   return cancelled

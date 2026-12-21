@@ -125,29 +125,10 @@ function ladder_lambda_poly(ladder::ExactBosonLadder{T}, dm::Int, dm2::Int) wher
   return val
 end
 
-function exact_definitely_positive(x)
-  try
-    return x > 0
-  catch error
-    error isa ParameterSignError || rethrow()
-    return false
-  end
-end
-
-function exact_definitely_nonnegative(x)
-  iszero(x) && return true
-  return exact_definitely_positive(x)
-end
-
-function exact_definitely_negative(x)
-  return exact_definitely_positive(-x)
-end
-
 function certify_intra_sector_nonresonance(ladder::ExactBosonLadder{T}) where {T}
-  haskey(ladder.losses, 1) || throw(
+  isempty(ladder.losses) && throw(
     TerminalGaugeUnsupported(
-      "the averaged generator is resonant on the Fock lattice: it lacks positive " *
-      "one-photon loss",
+      "the averaged generator is resonant on the Fock lattice: it has no multi-photon loss",
     ),
   )
   for (_, kp) in ladder.losses
@@ -157,7 +138,25 @@ function certify_intra_sector_nonresonance(ladder::ExactBosonLadder{T}) where {T
       ),
     )
   end
-  step_gap = bipoly_sub(ladder_lambda_poly(ladder, 0, 0), ladder_lambda_poly(ladder, 1, 1))
+  p_step = reduce(gcd, keys(ladder.losses))
+  if p_step == 1
+    haskey(ladder.losses, 1) || throw(
+      TerminalGaugeUnsupported(
+        "the averaged generator is resonant on the Fock lattice: it lacks positive " *
+        "one-photon loss",
+      ),
+    )
+  elseif p_step != 2
+    throw(
+      TerminalGaugeUnsupported(
+        "the averaged generator is resonant on the Fock lattice: pure $p_step-photon loss " *
+        "has a multi-dimensional steady-state manifold",
+      ),
+    )
+  end
+  step_gap = bipoly_sub(
+    ladder_lambda_poly(ladder, 0, 0), ladder_lambda_poly(ladder, p_step, p_step)
+  )
   const_real = real(get(step_gap, (0, 0), zero(T)))
   exact_definitely_positive(const_real) || throw(
     TerminalGaugeUnsupported(
@@ -281,16 +280,14 @@ function certify_two_photon_kerr_nonresonant(
         )
       end
     end
-    r_c == r_k && throw(
-      TerminalGaugeUnsupported(
-        "the averaged generator is resonant on the Fock lattice along ΔS = $aq"
-      ),
-    )
-    bound = max(
-      aq + 2, ceil(Int, abs(Float64(2 * r_k)) + aq + cbrt(Float64(2 * aq^2 * abs(r_c))) + 2)
-    )
-    for dS in 1:bound
-      dS == aq && continue
+    if iszero(κ1) && aq == 1 && iszero(c1 + c2)
+      throw(
+        TerminalGaugeUnsupported(
+          "the averaged generator is resonant on the Fock lattice at S = 1"
+        ),
+      )
+    end
+    for dS in 1:(aq - 2)
       num = q^2 * (2 * r_c + dS) - dS^2 * (dS + 2 * r_k)
       den = 2 * (dS^2 - q^2)
       S_prime = num / den
@@ -335,12 +332,13 @@ function certify_dephasing_kerr_nonresonant(
   )
   r_g = γ / κ1
   r_c = c1 / c2
-  period = 2 * lcm(Int(denominator(r_g)), Int(denominator(r_c)))
-  period <= 10_000 || throw(
+  period_big = 2 * lcm(big(denominator(r_g)), big(denominator(r_c)))
+  period_big <= 10_000 || throw(
     TerminalGaugeUnsupported(
-      "cannot certify dephasing non-resonance: congruence period $period is too large"
+      "cannot certify dephasing non-resonance: congruence period $period_big is too large"
     ),
   )
+  period = Int(period_big)
   for q in charges, D in 0:(period - 1)
     Sp = r_g * D * (2 * D + q) - r_c
     S = Sp + r_g * q * (2 * D + q)
@@ -381,7 +379,7 @@ function certify_inter_sector_nonresonance(
 ) where {T,R}
   isempty(charges) && return true
   decay = ladder_decay_poly(ladder, R)
-  κ1 = real(ladder.losses[1])
+  κ1 = real(get(ladder.losses, 1, zero(T)))
   coeffs = ladder_energy_coefficients(ladder, R)
   isempty(coeffs) && throw(
     TerminalGaugeUnsupported(
@@ -389,21 +387,24 @@ function certify_inter_sector_nonresonance(
       "vanishes",
     ),
   )
-  if is_linear_decay_only(decay, κ1)
-    length(coeffs) == 1 && return true
+  length(coeffs) == 1 && return true
+  if !iszero(κ1) && is_linear_decay_only(decay, κ1)
     length(coeffs) == 2 && return certify_kerr_ratio_nonresonant(coeffs[1], coeffs[2])
     return certify_monotone_energy(coeffs)
   end
   if length(coeffs) == 2
-    if length(ladder.losses) == 2 && haskey(ladder.losses, 2)
+    if haskey(ladder.losses, 2) &&
+      (length(ladder.losses) == 1 || (length(ladder.losses) == 2 && !iszero(κ1)))
       κ2 = real(ladder.losses[2])
       if is_two_photon_decay(decay, κ1, κ2)
         return certify_two_photon_kerr_nonresonant(coeffs[1], coeffs[2], κ1, κ2, charges)
       end
     end
-    γ = extract_linear_dephasing(decay, κ1)
-    if !isnothing(γ)
-      return certify_dephasing_kerr_nonresonant(coeffs[1], coeffs[2], κ1, γ, charges)
+    if !iszero(κ1)
+      γ = extract_linear_dephasing(decay, κ1)
+      if !isnothing(γ)
+        return certify_dephasing_kerr_nonresonant(coeffs[1], coeffs[2], κ1, γ, charges)
+      end
     end
   end
   return throw(
@@ -629,25 +630,51 @@ function embed_subcolumns(
   return full
 end
 
-function native_terminal_static_step(
+function active_tangent_enlargement(
+  representation::AlgebraicLiouvilleRepresentation,
+  small::Vector{Int},
+  active::AbstractMatrix{<:Number},
+)
+  frame = representation.frame
+  index_of = Dict{Monomial,Int}(mon => i for (i, mon) in pairs(frame))
+  pure_active = Tuple{Int,Int,Int}[]
+  for j in axes(active, 2)
+    nz = Int[i for i in axes(active, 1) if !iszero(active[i, j])]
+    length(nz) == 1 || continue
+    mon = frame[nz[1]]
+    push!(pure_active, (boson_charge(mon), mon[1], mon[2]))
+  end
+  enlarged = Set{Int}(small)
+  for μ in small
+    mon = frame[μ]
+    k, l = mon[1], mon[2]
+    q = k - l
+    for (q0, k0, l0) in pure_active
+      q == q0 || continue
+      for cand in (Monomial([k + 1, l + 1]), Monomial([2 * k - k0, 2 * l - l0]))
+        (cand[1] >= 0 && cand[2] >= 0) || continue
+        idx = get(index_of, cand, 0)
+        idx == 0 || push!(enlarged, idx)
+      end
+    end
+  end
+  return sort!(collect(enlarged))
+end
+
+function solve_terminal_on_frame(
   representation::AlgebraicLiouvilleRepresentation{T,R},
+  ladder::ExactBosonLadder{T},
   L0::AlgebraSuperoperator{T,R},
   residual::AlgebraSuperoperator{T,R},
+  CV::Matrix{T},
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
+  small::Vector{Int},
 ) where {T,R}
-  ladder = extract_boson_ladder(representation, L0)
-  certify_intra_sector_nonresonance(ladder)
   algebra = representation.algebra
   frame = representation.frame
   n = length(frame)
-  CV = native_kossakowski(representation, residual)
-
-  small = Int[
-    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
-      any(!iszero(active[μ, j]) for j in axes(active, 2))
-  ]
   m = length(small)
   max_d = maximum(μ -> sum(frame[μ]), small; init=0)
   cand_H, cand_C, Y_terms = terminal_candidates(representation, small, max_d)
@@ -753,6 +780,36 @@ function native_terminal_static_step(
     embed_submatrix(T, n, small, sub_solution.dark_residual),
   )
   return NativeStaticStep(E, zero(L0), H_total, full_solution, true, defect)
+end
+
+function native_terminal_static_step(
+  representation::AlgebraicLiouvilleRepresentation{T,R},
+  L0::AlgebraSuperoperator{T,R},
+  residual::AlgebraSuperoperator{T,R},
+  known::AbstractMatrix{<:Number},
+  active::AbstractMatrix{<:Number},
+  weights::AbstractVector{<:Number},
+) where {T,R}
+  ladder = extract_boson_ladder(representation, L0)
+  certify_intra_sector_nonresonance(ladder)
+  n = length(representation.frame)
+  CV = native_kossakowski(representation, residual)
+  small = Int[
+    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
+      any(!iszero(active[μ, j]) for j in axes(active, 2))
+  ]
+  try
+    return solve_terminal_on_frame(
+      representation, ladder, L0, residual, CV, known, active, weights, small
+    )
+  catch error
+    error isa NativePositivityError || rethrow()
+    enlarged = active_tangent_enlargement(representation, small, active)
+    length(enlarged) > length(small) || rethrow()
+    return solve_terminal_on_frame(
+      representation, ladder, L0, residual, CV, known, active, weights, enlarged
+    )
+  end
 end
 
 function native_order_step(

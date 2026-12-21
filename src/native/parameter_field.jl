@@ -71,10 +71,54 @@ function is_constant_fraction(a::ParameterScalar)
   return Nemo.is_constant(numerator(a.value)) && Nemo.is_constant(denominator(a.value))
 end
 
-function definite_sign(p::Nemo.QQMPolyRingElem, a::ParameterScalar)
+function all_same_sign(p::Nemo.QQMPolyRingElem)
+  iszero(p) && return 0
   s = Nemo.sign(Int, Nemo.leading_coefficient(p))
-  all(c -> Nemo.sign(Int, c) == s, Nemo.coefficients(p)) || throw(ParameterSignError(a))
+  for c in Nemo.coefficients(p)
+    Nemo.sign(Int, c) == s || return 0
+  end
   return s
+end
+
+function polya_sign(p::Nemo.QQMPolyRingElem)
+  s = all_same_sign(p)
+  s != 0 && return s
+  ring = parameter_ring()
+  h_simplex = zero(ring)
+  has_var = false
+  for i in 1:MAXIMUM_PARAMETERS
+    if Nemo.degree(p, i) > 0
+      h_simplex += Nemo.gen(ring, i)
+      has_var = true
+    end
+  end
+  has_var || return 0
+  multipliers =
+    iszero(Nemo.constant_coefficient(p)) ? (h_simplex,) : (one(ring) + h_simplex, h_simplex)
+  for mult in multipliers
+    q = p
+    for _ in 1:3
+      q = q * mult
+      s = all_same_sign(q)
+      s != 0 && return s
+    end
+  end
+  return 0
+end
+
+function definite_sign(p::Nemo.QQMPolyRingElem, a::ParameterScalar)
+  s = all_same_sign(p)
+  s != 0 && return s
+  ps = polya_sign(p)
+  ps != 0 && return ps
+  fac = Nemo.factor(p)
+  overall = Nemo.sign(Int, Nemo.constant_coefficient(Nemo.unit(fac)))
+  for (f, e) in fac
+    sf = polya_sign(f)
+    sf == 0 && throw(ParameterSignError(a))
+    isodd(e) && (overall *= sf)
+  end
+  return overall
 end
 
 function parameter_sign(a::ParameterScalar)
@@ -102,7 +146,7 @@ function exact_scalar_majorant(a::ParameterScalar)
 end
 
 function certify_kerr_ratio_nonresonant(c1::ParameterScalar, c2::ParameterScalar)
-  exact_definitely_positive(c1 / c2) && return true
+  exact_definitely_nonnegative(c1 / c2) && return true
   return throw(
     TerminalGaugeUnsupported(
       "global non-resonance cannot be certified across the sign region because the linear " *
