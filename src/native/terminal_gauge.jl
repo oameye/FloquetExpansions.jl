@@ -374,6 +374,29 @@ function nonzero_superoperator_charges(Y::AlgebraSuperoperator)
   return charges
 end
 
+function has_odd_zero_charge_term(Y::AlgebraSuperoperator)
+  for (((k, l), (k2, l2)), c) in Y.terms
+    iszero(c) && continue
+    q = (k - l) - (l2 - k2)
+    iszero(q) && isodd(k - l) && return true
+  end
+  return false
+end
+
+function certify_terminal_defect_nonresonance(
+  ladder::ExactBosonLadder{T}, defect::AlgebraSuperoperator{T}, ::Type{R}
+) where {T,R}
+  if iszero(real(get(ladder.losses, 1, zero(T)))) && has_odd_zero_charge_term(defect)
+    throw(
+      TerminalGaugeUnsupported(
+        "the averaged generator is resonant on the Fock lattice: pure two-photon loss " *
+        "has degenerate steady states coupled by an odd-parity charge-zero defect",
+      ),
+    )
+  end
+  return certify_inter_sector_nonresonance(ladder, nonzero_superoperator_charges(defect), R)
+end
+
 function certify_inter_sector_nonresonance(
   ladder::ExactBosonLadder{T}, charges::Set{Int}, ::Type{R}
 ) where {T,R}
@@ -756,7 +779,7 @@ function solve_terminal_on_frame(
       "the exact algebraic invariant of the terminal defect does not vanish identically"
     ),
   )
-  certify_inter_sector_nonresonance(ladder, nonzero_superoperator_charges(defect), R)
+  certify_terminal_defect_nonresonance(ladder, defect, R)
 
   E = residual + defect
   H_total = native_hamiltonian(representation, E)

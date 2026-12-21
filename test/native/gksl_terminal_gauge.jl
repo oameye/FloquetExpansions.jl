@@ -304,6 +304,24 @@ end
   ladder_2ph = FE.extract_boson_ladder(single_rep, pure_two_photon)
   @test FE.certify_intra_sector_nonresonance(ladder_2ph)
   @test FE.certify_two_photon_kerr_nonresonant(1 // 1, 1 // 1, 2 // 1, 1 // 1, Set([1, 2]))
+  odd_zero_defect = FE.native_gksl(
+    single_rep,
+    FE.AlgebraOperator{Complex{Rational{Int128}},Rational{Int128}}(single_algebra, Dict()),
+    let C = FE.exact_zeros(
+        Complex{Rational{Int128}}, length(single_rep.frame), length(single_rep.frame)
+      )
+      C[single_rep.index[[0, 1]], single_rep.index[[0, 1]]] = 1
+      C
+    end,
+  )
+  @test FE.has_odd_zero_charge_term(odd_zero_defect)
+  @test !FE.has_odd_zero_charge_term(pure_two_photon)
+  @test_throws "odd-parity charge-zero defect" FE.certify_terminal_defect_nonresonance(
+    ladder_2ph, odd_zero_defect, Rational{Int128}
+  )
+  @test FE.certify_terminal_defect_nonresonance(
+    ladder_2ph, pure_two_photon, Rational{Int128}
+  )
   @test_throws "congruence period" FE.certify_dephasing_kerr_nonresonant(
     1 // (2^32 - 1), 1 // 1, 1 // 1, 1 // (2^32 + 1), Set([1])
   )

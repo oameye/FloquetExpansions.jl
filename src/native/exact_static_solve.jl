@@ -205,7 +205,7 @@ end
 function exact_dark_map(B::AbstractMatrix{T}, G::AbstractMatrix{T}) where {T}
   size(B, 2) == 0 && return ExactDarkMap{T}(Matrix{T}(B), exact_zeros(T, 0, size(G, 1)))
   Bd = Matrix(B')
-  BdG = exact_mul(Bd, G)
+  BdG = exact_isidentity(G) ? Bd : exact_mul(Bd, G)
   return ExactDarkMap{T}(Matrix{T}(B), exact_solve(exact_mul(BdG, B), BdG))
 end
 
@@ -291,7 +291,7 @@ function exact_tangent_lift(
   n, k = size(B)
   k == 0 && return exact_zeros(T, n, 0)
   Bd = Matrix(B')
-  BdG = exact_mul(Bd, G)
+  BdG = exact_isidentity(G) ? Bd : exact_mul(Bd, G)
   H = exact_mul(BdG, B)
   C = exact_solve(H, BdG)
   W = Matrix{T}(LinearAlgebra.Diagonal(weights))
@@ -333,7 +333,11 @@ function exact_combination(J::Vector{Matrix{T}}, x::AbstractVector, n::Int) wher
   result = exact_zeros(T, n, n)
   for (k, xk) in pairs(x)
     iszero(xk) && continue
-    result += xk * J[k]
+    Jk = J[k]
+    for j in 1:n, i in 1:n
+      v = Jk[i, j]
+      iszero(v) || (result[i, j] += xk * v)
+    end
   end
   return result
 end
@@ -728,7 +732,13 @@ function exact_algebraic_psd_lift(
 end
 
 function exact_numeric_psd_search(
-  ::Matrix{T}, ::Vector{Matrix{T}}, ::Matrix{T}, ::Matrix{R}, ::Type{R}
+  ::Matrix{T},
+  ::Vector{Matrix{T}},
+  ::Matrix{T},
+  ::Vector{Float64},
+  ::Matrix{Float64},
+  ::Matrix{Float64},
+  ::Type{R},
 ) where {T,R}
   return nothing
 end
@@ -959,6 +969,7 @@ function barrier_phase2(
   Ff::Vector{Matrix{ComplexF64}},
   Gf::Matrix{ComplexF64},
   Γf::Matrix{Float64},
+  g_lin::Vector{Float64},
   u_init::Vector{Float64},
   ::Type{R},
 ) where {T,R<:Rational}
@@ -971,7 +982,8 @@ function barrier_phase2(
   b_obj = Vector{Float64}(undef, d)
   Q_obj = Matrix{Float64}(undef, d, d)
   for i in 1:d
-    b_obj[i] = float_trace_product(Gf, Ff[i]) + ε1 * float_trace_product(GFf[i], GPf)
+    b_obj[i] =
+      float_trace_product(Gf, Ff[i]) + ε1 * float_trace_product(GFf[i], GPf) + ε2 * g_lin[i]
     for j in 1:i
       v = ε1 * float_trace_product(GFf[i], GFf[j]) + ε2 * Γf[i, j]
       Q_obj[i, j] = v
@@ -1203,7 +1215,9 @@ function exact_numeric_psd_search(
   Pb::Matrix{T},
   Fa::Vector{Matrix{T}},
   metric_sub::Matrix{T},
-  gauge_metric_sub::Matrix{R},
+  x0_f::Vector{Float64},
+  Za_f::Matrix{Float64},
+  Γ0_f::Matrix{Float64},
   ::Type{R},
 ) where {T,R<:Rational}
   m0 = size(Pb, 1)
@@ -1231,15 +1245,18 @@ function exact_numeric_psd_search(
     if status === :feasible
       Gf_raw = float_hermitian(G_cur)
       Gf = Gf_raw ./ max(1.0, LinearAlgebra.norm(Gf_raw))
-      Zb = Z_cur[:, basis]
-      Γ_sub = exact_mul(Matrix(transpose(Zb)), exact_mul(gauge_metric_sub, Zb))
-      Γf = Float64[
-        Float64(Γ_sub[i, j]) * scales[i] * scales[j] for
-        i in eachindex(basis), j in eachindex(basis)
+      Zb_f = Float64[
+        Float64(Z_cur[i, basis[j]]) * scales[j] for i in 1:d0, j in eachindex(basis)
       ]
+      Z_full_f = Za_f * Zb_f
+      x_base_f = x0_f + Za_f * Float64[Float64(v) for v in u_off]
+      ΓZ_f = Γ0_f * Z_full_f
+      Γf = transpose(Z_full_f) * ΓZ_f
+      g_lin = vec(transpose(ΓZ_f) * x_base_f)
       g_scale = max(1.0, LinearAlgebra.norm(Γf))
       Γf ./= g_scale
-      cand = barrier_phase2(Pb_cur, Fa_cur, basis, scales, Pf, Ff, Gf, Γf, u_n, R)
+      g_lin ./= g_scale
+      cand = barrier_phase2(Pb_cur, Fa_cur, basis, scales, Pf, Ff, Gf, Γf, g_lin, u_n, R)
       if isnothing(cand)
         cand = exact_round_and_certify(Pb_cur, Fa_cur, basis, u_n .* scales, R)
       end
@@ -1294,6 +1311,19 @@ function exact_numeric_psd_search(
   return nothing
 end
 
+function exact_reproject_kernel(
+  x::Vector{R}, Z_zero::Matrix{R}, gauge_metric::Matrix{R}
+) where {R}
+  size(Z_zero, 2) == 0 && return x
+  GZ = exact_mul(gauge_metric, Z_zero)
+  gram = exact_mul(Matrix(transpose(Z_zero)), GZ)
+  rhs = -exact_mul(Matrix(transpose(GZ)), x)
+  solved = exact_rref_solve(gram, rhs)
+  isnothing(solved) && return x
+  y, _ = solved
+  return x + exact_mul(Z_zero, y)
+end
+
 function exact_psd_search(
   P0::Matrix{T},
   J::Vector{Matrix{T}},
@@ -1313,14 +1343,24 @@ function exact_psd_search(
   Fb = Matrix{T}[Matrix{T}(Fk[support, support]) for Fk in F]
   nz = Int[k for k in eachindex(Fb) if !iszero(Fb[k])]
   isempty(nz) && return nothing
+  zero_cols = Int[k for k in eachindex(Fb) if iszero(Fb[k])]
   Fa = Fb[nz]
   Za = Z[:, nz]
+  Z_zero = Z[:, zero_cols]
+  if R <: Rational
+    metric_sub = Matrix{T}(metric[support, support])
+    x0_f = Float64[Float64(v) for v in x0]
+    Za_f = Float64[Float64(v) for v in Za]
+    Γ0_f = Float64[Float64(v) for v in gauge_metric]
+    searched = exact_numeric_psd_search(Pb, Fa, metric_sub, x0_f, Za_f, Γ0_f, R)
+    if !isnothing(searched)
+      return exact_reproject_kernel(x0 + exact_mul(Za, searched), Z_zero, gauge_metric)
+    end
+  end
   lifted = exact_algebraic_psd_lift(Pb, Fa, R)
-  isnothing(lifted) || return x0 + exact_mul(Za, lifted)
-  metric_sub = Matrix{T}(metric[support, support])
-  gauge_metric_sub = exact_mul(Matrix(transpose(Za)), exact_mul(gauge_metric, Za))
-  searched = exact_numeric_psd_search(Pb, Fa, metric_sub, gauge_metric_sub, R)
-  isnothing(searched) || return x0 + exact_mul(Za, searched)
+  if !isnothing(lifted)
+    return exact_reproject_kernel(x0 + exact_mul(Za, lifted), Z_zero, gauge_metric)
+  end
   return nothing
 end
 
