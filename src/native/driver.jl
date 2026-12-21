@@ -116,12 +116,17 @@ function lift_operator(lift::CoefficientLift, X::AlgebraOperator)
 end
 
 function lift_superoperator!(
-  target::SQA.SuperBuilder, lift::CoefficientLift, S::AlgebraSuperoperator, scale::SQA.CNum
+  target::Vector{SQA.SuperOperator},
+  lift::CoefficientLift,
+  S::AlgebraSuperoperator,
+  scale::SQA.CNum,
 )
   for ((X, Y), c) in S.terms
+    coeff = lift_coefficient(lift.coefficient, c) * scale
+    iszero(coeff) && continue
     left = lift_monomial!(lift, X)
     right = lift_monomial!(lift, Y)
-    SQA.accumulate!(target, lift_coefficient(lift.coefficient, c) * scale, left, right)
+    push!(target, coeff * SQA.sprepost(left, right))
   end
   return target
 end
@@ -136,6 +141,6 @@ function lift_scaled_sum(lift::CoefficientLift, pieces)
 end
 
 function lift_superoperator(lift::CoefficientLift, S::AlgebraSuperoperator)
-  builder = lift_superoperator!(SQA.SuperBuilder(), lift, S, one(SQA.CNum))
-  return SQA.expand_completeness(SQA.build(builder))
+  terms = lift_superoperator!(SQA.SuperOperator[], lift, S, one(SQA.CNum))
+  return SQA.expand_completeness(sum(terms))
 end

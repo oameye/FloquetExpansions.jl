@@ -59,7 +59,7 @@ end
 
 Return the channels of [`Lindbladian`](@ref)`(expansion)` for a positively completed or
 [`GKSLNormalForm`](@ref) Floquet expansion, as a vector of `channel => rate` pairs in the
-deterministic order of `SecondQuantizedAlgebra.channel_order_key`. Read the jump operator of a
+deterministic order of `SecondQuantizedAlgebra.canonical_isless`. Read the jump operator of a
 channel with `SecondQuantizedAlgebra.jump`.
 """
 function SQA.channels(

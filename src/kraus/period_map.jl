@@ -365,11 +365,11 @@ end
 function lift_graded_superoperator(
   lift::CoefficientLift, records::JumpRecords, series::GradedSuperoperators
 )
-  builder = SQA.SuperBuilder()
+  terms = SQA.SuperOperator[]
   for (S, scale) in lift_graded(records, series)
-    lift_superoperator!(builder, lift, S, scale)
+    lift_superoperator!(terms, lift, S, scale)
   end
-  return SQA.expand_completeness(SQA.build(builder))
+  return SQA.expand_completeness(sum(terms))
 end
 
 """

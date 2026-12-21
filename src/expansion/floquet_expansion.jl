@@ -176,9 +176,7 @@ To expand the one-period map instead of the generator, build it with [`period_ma
 See also [`effective_generator`](@ref), [`effective_component`](@ref), [`micromotion`](@ref),
 [`positive_completion`](@ref), and [`harmonics`](@ref).
 """
-function floquet_expansion(
-  generator::P, gauge::G, order::Int
-) where {P<:PeriodicGenerator,G<:Gauge}
+function floquet_expansion(generator::PeriodicGenerator, gauge::Gauge, order::Int)
   return floquet_expansion_impl(generator, gauge, order, NoProvenance())
 end
 

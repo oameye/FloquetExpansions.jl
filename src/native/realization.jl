@@ -169,12 +169,12 @@ end
 function native_finite_generator(
   data::NativeExpansionData, lift::CoefficientLift, graded, wd::Symbolics.Num, N::Int
 )
-  builder = SQA.SuperBuilder()
+  terms = SQA.SuperOperator[]
   for (order, G) in native_finite_superoperators(data, graded, N)
     scale = convert(SQA.CNum, inverse_drive_power(wd, order))
-    lift_superoperator!(builder, lift, G, scale)
+    lift_superoperator!(terms, lift, G, scale)
   end
-  return SQA.expand_completeness(SQA.build(builder))
+  return SQA.expand_completeness(sum(terms))
 end
 
 function floquet_expansion_impl(

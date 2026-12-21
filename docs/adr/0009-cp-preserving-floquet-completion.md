@@ -103,7 +103,7 @@ This construction does not imply convergence of the high-frequency expansion, un
 
 ## Amendment: Lindbladian input
 
-ADR 0014 renames the dissipative frame to SQA's `JumpBasis`, read by `jump_basis(cp)`, moves microscopic provenance to the channels of an SQA `Lindbladian` passed to `floquet_expansion`, and orders the basis seeds by SQA's `channel_order_key` instead of user order. A completed expansion returns its model as `Lindbladian(cp)`, and `channels(cp)` lists its `channel => rate` pairs.
+ADR 0014 renames the dissipative frame to SQA's `JumpBasis`, read by `jump_basis(cp)`, moves microscopic provenance to the channels of an SQA `Lindbladian` passed to `floquet_expansion`, and orders the basis seeds by SQA's `canonical_isless` instead of user order. A completed expansion returns its model as `Lindbladian(cp)`, and `channels(cp)` lists its `channel => rate` pairs.
 
 ## Gate
 
