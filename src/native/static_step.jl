@@ -28,11 +28,17 @@ end
 native_gauge_metric(::NativeRepresentation, _) = zeros(Float64, 0, 0)
 
 function native_gauge_family(representation::NativeRepresentation, directions, L0)
-  images = [
-    native_kossakowski(representation, native_commutator(L0, G)) for G in directions
-  ]
+  sample = native_kossakowski(representation, zero(L0))
+  kept_dirs = eltype(directions)[]
+  images = typeof(sample)[]
+  for G in directions
+    img = native_kossakowski(representation, native_commutator(L0, G))
+    iszero(img) && continue
+    push!(kept_dirs, G)
+    push!(images, img)
+  end
   return NativeGaugeFamily(
-    directions, images, native_gauge_metric(representation, directions)
+    kept_dirs, images, native_gauge_metric(representation, kept_dirs)
   )
 end
 

@@ -16,10 +16,11 @@ end
 function harmonic_combine(A::Harmonics{X}, B::Harmonics{X}, α::Number, β::Number) where {X}
   C = Harmonics{X}()
   for (k, value) in A
-    C[k] = α * value
+    C[k] = α == 1 ? value : α * value
   end
   for (k, value) in B
-    C[k] = haskey(C, k) ? C[k] + β * value : β * value
+    term = β == 1 ? value : (β == -1 ? -value : β * value)
+    C[k] = haskey(C, k) ? C[k] + term : term
   end
   return C
 end
@@ -78,6 +79,7 @@ function kick_mul(A::Vector{Harmonics{X}}, B::Vector{Harmonics{X}}, N::Int) wher
     for j in 0:n
       j + 1 <= length(A) || continue
       n - j + 1 <= length(B) || continue
+      (isempty(A[j + 1]) || isempty(B[n - j + 1])) && continue
       product = harmonic_product(A[j + 1], B[n - j + 1])
       coefficient = harmonic_combine(coefficient, product, 1, 1)
     end
@@ -310,44 +312,115 @@ function initial_kick(::HoriDeprit, L::Harmonics{X}) where {X}
   return [Harmonics{X}(), harmonic_integral(L)]
 end
 
+struct RecurrenceCheckpoint{X,O,T}
+  E::Vector{X}
+  S::Vector{X}
+  H::Vector{O}
+  kick::Vector{Harmonics{X}}
+  channels::Vector{GradedChannel{T}}
+end
+
+function snapshot_channels(channels::Vector{GradedChannel{T}}) where {T}
+  return GradedChannel{T}[
+    GradedChannel{T}(c.onset, c.weight, Vector{T}[copy(v) for v in c.coefficients]) for
+    c in channels
+  ]
+end
+
+function snapshot_state(
+  E::Vector{X},
+  S::Vector{X},
+  H::Vector{O},
+  kick::Vector{Harmonics{X}},
+  channels::Vector{GradedChannel{T}},
+) where {X,O,T}
+  return RecurrenceCheckpoint{X,O,T}(
+    copy(E),
+    copy(S),
+    copy(H),
+    Harmonics{X}[copy(h) for h in kick],
+    snapshot_channels(channels),
+  )
+end
+
 function floquet_recurrence(
-  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot
+  algorithm::BlochFeshbach,
+  L::Harmonics{X},
+  N::Int,
+  slot,
+  start_order::Int=1,
+  state=nothing,
+  checkpoints=nothing,
 ) where {X}
   L0 = L[0]
   identity = one(L0)
   zero_element = zero(L0)
-  E = X[L0]
-  S = X[]
-  Y = initial_kick(algorithm, L)
-  N == 0 && return E, S, Y
-  push!(Y, harmonic_integral(L))
+  if isnothing(state)
+    E = X[L0]
+    S = X[]
+    Y = initial_kick(algorithm, L)
+    N == 0 && return E, S, Y
+    push!(Y, harmonic_integral(L))
+  else
+    E = copy(state.E)
+    S = copy(state.S)
+    Y = Harmonics{X}[copy(h) for h in state.kick]
+  end
 
-  for order in 1:N
+  for order in start_order:N
+    if !isnothing(checkpoints)
+      checkpoints[order] = snapshot_state(E, S, slot.H, Y, slot.channels)
+    end
     offset = intrinsic_offset(bf_truncated_kick(Y, order), S, order, identity, zero_element)
     base = -offset
     trial = harmonic_with_static(Y[order + 1], base)
-    Vhat = harmonic_average(bf_static_residual(L, Y, E, order, trial), zero_element)
+    res = bf_static_residual(L, Y, E, order, trial)
+    Vhat = harmonic_average(res, zero_element)
     En, Sn = static_slot!(slot, order, Vhat)
     push!(S, Sn)
     push!(E, En)
     Y[order + 1] = harmonic_with_static(Y[order + 1], base + Sn)
     if order < N
-      push!(Y, harmonic_integral(bf_static_residual(L, Y, E, order, Y[order + 1])))
+      if !iszero(Sn)
+        for (k, Lk) in L
+          k == 0 && continue
+          term = Lk * Sn
+          res[k] = haskey(res, k) ? res[k] + term : term
+        end
+      end
+      push!(Y, harmonic_integral(res))
     end
   end
   return E, S, Y
 end
 
-function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot) where {X}
+function floquet_recurrence(
+  algorithm::HoriDeprit,
+  L::Harmonics{X},
+  N::Int,
+  slot,
+  start_order::Int=1,
+  state=nothing,
+  checkpoints=nothing,
+) where {X}
   L0 = L[0]
   identity = one(L0)
   zero_element = zero(L0)
-  E = X[L0]
-  S = X[]
-  G = initial_kick(algorithm, L)
-  N == 0 && return E, S, G
+  if isnothing(state)
+    E = X[L0]
+    S = X[]
+    G = initial_kick(algorithm, L)
+    N == 0 && return E, S, G
+  else
+    E = copy(state.E)
+    S = copy(state.S)
+    G = Harmonics{X}[copy(h) for h in state.kick]
+  end
 
-  for order in 1:N
+  for order in start_order:N
+    if !isnothing(checkpoints)
+      checkpoints[order] = snapshot_state(E, S, slot.H, G, slot.channels)
+    end
     truncated = hd_truncated_generator(G, order)
     kick = kick_exp(truncated, identity, order)
     base = -intrinsic_offset(kick, S, order, identity, zero_element)
@@ -358,7 +431,17 @@ function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot
     push!(E, En)
     if !iszero(Sn)
       G[order + 1] = harmonic_with_static(G[order + 1], base + Sn)
-      W = hd_generator_series(L, G, order)[order + 1]
+      for (k, Lk) in L
+        delta = native_commutator(Lk, Sn)
+        W[k] = haskey(W, k) ? W[k] + delta : delta
+      end
+      if length(G) >= 2
+        dG1 = harmonic_derivative(G[2])
+        for (k, dk) in dG1
+          delta = (1 // 2) * native_commutator(Sn, dk)
+          W[k] = haskey(W, k) ? W[k] + delta : delta
+        end
+      end
     end
     check_slot(slot, harmonic_average(W, zero_element), En)
     order < N && push!(G, harmonic_integral(W))
@@ -388,9 +471,16 @@ function native_recurrence(
   families = native_gauge_families(representation, L0)
   catalysts = Dict{Int,X}()
   use_cat = !isnothing(catalyst)
+  checkpoints = use_cat ? Dict{Int,RecurrenceCheckpoint{X,typeof(H0),T}}() : nothing
+  start_order = 1
+  resume_state = nothing
   while true
-    channels = initial_native_channels(leading, weights)
-    H = [H0]
+    channels = if isnothing(resume_state)
+      initial_native_channels(leading, weights)
+    else
+      snapshot_channels(resume_state.channels)
+    end
+    H = isnothing(resume_state) ? [H0] : copy(resume_state.H)
     slot = GKSLSlot(
       representation,
       families,
@@ -405,7 +495,9 @@ function native_recurrence(
       use_cat,
     )
     try
-      E, S, kick = floquet_recurrence(algorithm, L, N, slot)
+      E, S, kick = floquet_recurrence(
+        algorithm, L, N, slot, start_order, resume_state, checkpoints
+      )
       return NativeRecurrence(E, S, H, kick, channels, slot.formal_terminal)
     catch error
       error isa CatalystRetryError || rethrow()
@@ -417,6 +509,13 @@ function native_recurrence(
         S_cat = build_active_catalyst(representation, leading, catalyst)
         if !isnothing(S_cat)
           catalysts[m_cat] = S_cat
+          if !isnothing(checkpoints) && haskey(checkpoints, m_cat)
+            start_order = m_cat
+            resume_state = checkpoints[m_cat]
+          else
+            start_order = 1
+            resume_state = nothing
+          end
           continue
         end
       end

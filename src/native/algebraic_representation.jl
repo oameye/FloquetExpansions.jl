@@ -175,17 +175,55 @@ function native_gauge_metric(
 ) where {T,R}
   n = length(directions)
   metric = exact_zeros(R, n, n)
-  for k in 1:n, l in k:n
-    A = directions[k].terms
-    B = directions[l].terms
-    value = zero(T)
-    for (key, v) in B
-      haskey(A, key) && (value += conj(A[key]) * v)
+  inverted = Dict{Tuple{Monomial,Monomial},Vector{Tuple{Int,T}}}()
+  for k in 1:n
+    for (key, v) in directions[k].terms
+      iszero(v) && continue
+      bucket = get!(inverted, key) do
+        return Tuple{Int,T}[]
+      end
+      push!(bucket, (k, v))
     end
-    metric[k, l] = real(value)
-    metric[l, k] = real(value)
+  end
+  for bucket in values(inverted)
+    nb = length(bucket)
+    for a in 1:nb
+      ka, va = bucket[a]
+      metric[ka, ka] += real(conj(va) * va)
+      cva = conj(va)
+      for b in (a + 1):nb
+        kb, vb = bucket[b]
+        val = real(cva * vb)
+        metric[ka, kb] += val
+        metric[kb, ka] += val
+      end
+    end
   end
   return metric
+end
+
+function frame_hamiltonian_direction(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, h::AlgebraOperator{T,R}
+) where {T,R}
+  return -im * (left_action(h) - right_action(h))
+end
+
+function frame_dissipator_unit(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
+) where {T,R}
+  F = frame_operator(representation, μ)
+  Gd = adjoint(frame_operator(representation, ν))
+  norm = Gd * F
+  half = T(one(R) / 2)
+  return sandwich(F, Gd) - half * left_action(norm) - half * right_action(norm)
+end
+
+function frame_dissipator_pair(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
+) where {T,R}
+  d1 = frame_dissipator_unit(representation, μ, ν)
+  d2 = frame_dissipator_unit(representation, ν, μ)
+  return d1 + d2, im * (d1 - d2)
 end
 
 function hermitian_generators(
@@ -210,29 +248,18 @@ function algebraic_gauge_directions(
   representation::AlgebraicLiouvilleRepresentation{T,R}, gauge_degree::Int
 ) where {T,R}
   algebra = representation.algebra
-  n = length(representation.frame)
   selected = [monomial_degree(algebra, F) <= gauge_degree for F in representation.frame]
   small = findall(selected)
   directions = AlgebraSuperoperator{T,R}[]
-  zero_frame = exact_zeros(T, n, n)
   for h in hermitian_generators(representation, selected)
-    push!(directions, native_gksl(representation, h, zero_frame))
+    push!(directions, frame_hamiltonian_direction(representation, h))
   end
-  empty_hamiltonian = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
   for (i, μ) in pairs(small), ν in small[i:end]
     if μ == ν
-      unit = copy(zero_frame)
-      unit[μ, μ] = one(T)
-      push!(directions, native_gksl(representation, empty_hamiltonian, unit))
+      push!(directions, frame_dissipator_unit(representation, μ, μ))
     else
-      real_unit = copy(zero_frame)
-      real_unit[μ, ν] = one(T)
-      real_unit[ν, μ] = one(T)
-      imag_unit = copy(zero_frame)
-      imag_unit[μ, ν] = im
-      imag_unit[ν, μ] = -im
-      push!(directions, native_gksl(representation, empty_hamiltonian, real_unit))
-      push!(directions, native_gksl(representation, empty_hamiltonian, imag_unit))
+      re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
+      push!(directions, re_dir, im_dir)
     end
   end
   return directions

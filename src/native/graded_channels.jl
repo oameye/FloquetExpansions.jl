@@ -39,13 +39,16 @@ function hermitian_part(X::AbstractMatrix)
 end
 
 function add_outer!(
-  result::AbstractMatrix{T}, weight::T, u::AbstractVector{T}, v::AbstractVector{T}
-) where {T}
+  result::AbstractMatrix{W}, weight, u::AbstractVector, v::AbstractVector
+) where {W}
+  wW = W(weight)
   for j in eachindex(v)
-    conjugate = conj(v[j])
-    iszero(conjugate) && continue
+    vj = v[j]
+    iszero(vj) && continue
+    scaled = wW * conj(W(vj))
     for i in eachindex(u)
-      result[i, j] += (weight * u[i]) * conjugate
+      ui = u[i]
+      iszero(ui) || (result[i, j] += W(ui) * scaled)
     end
   end
   return result

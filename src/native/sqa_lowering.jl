@@ -117,7 +117,7 @@ function site_position(lowering::SQALowering, op::SQA.Op)
 end
 
 function site_monomial(lowering::SQALowering, s::Int, exponents::Int...)
-  monomial = identity_monomial(lowering.algebra)
+  monomial = copy(identity_monomial(lowering.algebra))
   monomial[site_slots(lowering.algebra, s)] .= exponents
   return monomial
 end

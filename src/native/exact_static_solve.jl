@@ -58,12 +58,16 @@ end
 
 function exact_mul(A::AbstractMatrix{S}, B::AbstractMatrix{S}) where {S}
   size(A, 2) == size(B, 1) || throw(DimensionMismatch("exact product dimension mismatch"))
+  if (S <: Rational || S <: Complex{<:Rational}) && flint_should_mul(A, B)
+    return flint_mul(A, B)
+  end
   result = exact_zeros(S, size(A, 1), size(B, 2))
   for j in axes(B, 2), k in axes(A, 2)
     b = B[k, j]
     iszero(b) && continue
     for i in axes(A, 1)
-      result[i, j] += A[i, k] * b
+      a = A[i, k]
+      iszero(a) || (result[i, j] += a * b)
     end
   end
   return result
@@ -76,17 +80,36 @@ function exact_mul(A::AbstractMatrix{S}, x::AbstractVector{S}) where {S}
     b = x[k]
     iszero(b) && continue
     for i in axes(A, 1)
-      result[i] += A[i, k] * b
+      a = A[i, k]
+      iszero(a) || (result[i] += a * b)
     end
   end
   return result
 end
 
-exact_mul(A, B, C, rest...) = exact_mul(exact_mul(A, B), C, rest...)
+function exact_mul(A::AbstractMatrix, B::AbstractMatrix, C::AbstractMatrix)
+  m, k = size(A)
+  p, q = size(C)
+  if m * k * p + m * p * q <= k * p * q + m * k * q
+    return exact_mul(exact_mul(A, B), C)
+  end
+  return exact_mul(A, exact_mul(B, C))
+end
+
+exact_mul(A, B, C, D, rest...) = exact_mul(exact_mul(A, B, C), D, rest...)
+
+function flint_use_linear(m::Int, n::Int, ::Type{S}) where {S}
+  (S <: Rational || S <: Complex{<:Rational}) || return false
+  thresh = (S === Rational{BigInt} || S === Complex{Rational{BigInt}}) ? 2 : 4
+  return max(m, n) >= thresh
+end
 
 function exact_solve(A::AbstractMatrix{S}, B::AbstractVecOrMat{S}) where {S}
   n = size(A, 1)
   size(A, 2) == n || throw(DimensionMismatch("exact solve needs a square matrix"))
+  if flint_use_linear(n, n, S)
+    return flint_solve(A, B)
+  end
   M = Matrix{S}(A)
   X = Array{S}(B)
   Xm = reshape(X, n, :)
@@ -109,6 +132,9 @@ function exact_solve(A::AbstractMatrix{S}, B::AbstractVecOrMat{S}) where {S}
 end
 
 function exact_row_basis(A::AbstractMatrix{T}) where {T}
+  if flint_use_linear(size(A, 1), size(A, 2), T)
+    return flint_row_basis(A)
+  end
   basis = Vector{T}[]
   pivots = Int[]
   selected = Int[]
@@ -121,8 +147,8 @@ function exact_row_basis(A::AbstractMatrix{T}) where {T}
         v[c] -= factor * b[c]
       end
     end
-    p = exact_find_pivot(reshape(v, :, 1), 1, 1)
-    p == 0 && continue
+    p = findfirst(!iszero, v)
+    isnothing(p) && continue
     push!(basis, v)
     push!(pivots, p)
     push!(selected, r)
@@ -131,6 +157,9 @@ function exact_row_basis(A::AbstractMatrix{T}) where {T}
 end
 
 function exact_rref_solve(A::Matrix{R}, b::Vector{R}) where {R}
+  if flint_use_linear(size(A, 1), size(A, 2), R)
+    return flint_rref_solve(A, b)
+  end
   total_rows, columns = size(A)
   nonzero = Int[
     r for r in 1:total_rows if !iszero(b[r]) || any(!iszero(A[r, c]) for c in 1:columns)
@@ -200,16 +229,21 @@ end
 struct ExactDarkMap{T}
   B::Matrix{T}
   C::Matrix{T}
+  H::Matrix{T}
 end
 
 function exact_dark_map(B::AbstractMatrix{T}, G::AbstractMatrix{T}) where {T}
-  size(B, 2) == 0 && return ExactDarkMap{T}(Matrix{T}(B), exact_zeros(T, 0, size(G, 1)))
+  size(B, 2) == 0 && return ExactDarkMap{T}(
+    Matrix{T}(B), exact_zeros(T, 0, size(G, 1)), exact_zeros(T, 0, 0)
+  )
   Bd = Matrix(B')
   BdG = exact_isidentity(G) ? Bd : exact_mul(Bd, G)
-  return ExactDarkMap{T}(Matrix{T}(B), exact_solve(exact_mul(BdG, B), BdG))
+  H = exact_mul(BdG, B)
+  return ExactDarkMap{T}(Matrix{T}(B), exact_solve(H, BdG), H)
 end
 
 function dark_sandwich(map::ExactDarkMap{T}, X::AbstractMatrix{T}) where {T}
+  iszero(X) && return exact_zeros(T, size(X)...)
   size(map.C, 1) == 0 && return Matrix(X)
   Y = X - exact_mul(map.B, exact_mul(map.C, X))
   return Y - exact_mul(Y, Matrix(map.C'), Matrix(map.B'))
@@ -249,10 +283,60 @@ function exact_rank_one_downdate!(
   return work
 end
 
-function exact_ldl!(
+function exact_is_hermitian(work::AbstractMatrix)
+  n = size(work, 1)
+  size(work, 2) == n || return false
+  for j in 1:n
+    iszero(imag(work[j, j])) || return false
+    for i in 1:(j - 1)
+      work[i, j] == conj(work[j, i]) || return false
+    end
+  end
+  return true
+end
+
+function exact_ldl_connected_components(work::Matrix{T}) where {T}
+  n = size(work, 1)
+  visited = falses(n)
+  comps = Vector{Vector{Int}}()
+  queue = Int[]
+  for start in 1:n
+    visited[start] && continue
+    has_nz = !iszero(work[start, start])
+    if !has_nz
+      for j in 1:n
+        if !iszero(work[start, j])
+          has_nz = true
+          break
+        end
+      end
+    end
+    has_nz || (visited[start]=true; continue)
+    comp = Int[start]
+    visited[start] = true
+    empty!(queue)
+    push!(queue, start)
+    head = 1
+    while head <= length(queue)
+      u = queue[head]
+      head += 1
+      for v in 1:n
+        visited[v] && continue
+        if !iszero(work[u, v])
+          visited[v] = true
+          push!(comp, v)
+          push!(queue, v)
+        end
+      end
+    end
+    push!(comps, comp)
+  end
+  return comps
+end
+
+function exact_ldl_dense!(
   columns::Vector{Vector{T}}, weights::Vector{R}, work::Matrix{T}
 ) where {T,R}
-  work == Matrix(work') || return false
   n = size(work, 1)
   for _ in 1:n
     pivot = 0
@@ -271,6 +355,36 @@ function exact_ldl!(
   return true
 end
 
+function exact_ldl!(
+  columns::Vector{Vector{T}}, weights::Vector{R}, work::Matrix{T}
+) where {T,R}
+  exact_is_hermitian(work) || return false
+  n = size(work, 1)
+  if n < 4
+    return exact_ldl_dense!(columns, weights, work)
+  end
+  comps = exact_ldl_connected_components(work)
+  isempty(comps) && return true
+  if length(comps) == 1 && length(comps[1]) == n
+    return exact_ldl_dense!(columns, weights, work)
+  end
+  for comp in comps
+    sub = Matrix{T}(work[comp, comp])
+    sub_cols = Vector{T}[]
+    sub_weights = R[]
+    exact_ldl_dense!(sub_cols, sub_weights, sub) || return false
+    for (col, w) in zip(sub_cols, sub_weights)
+      full = exact_zeros(T, n)
+      for (idx, pos) in pairs(comp)
+        full[pos] = col[idx]
+      end
+      push!(columns, full)
+      push!(weights, w)
+    end
+  end
+  return true
+end
+
 function exact_psd_factor(P::AbstractMatrix{T}, ::Type{R}) where {T,R}
   columns = Vector{T}[]
   weights = R[]
@@ -282,47 +396,113 @@ function exact_psd_factor(P::AbstractMatrix{T}, ::Type{R}) where {T,R}
   return exact_columns(T, size(P, 1), columns), weights
 end
 
+function exact_is_diagonal(H::AbstractMatrix)
+  n = size(H, 1)
+  for j in 1:n, i in 1:n
+    (i == j || iszero(H[i, j])) || return false
+  end
+  return true
+end
+
+function exact_hermitian_lyapunov(H::Matrix{T}, rhs::Matrix{T}, ::Type{R}) where {T,R}
+  k = size(H, 1)
+  if exact_is_diagonal(H)
+    K = exact_zeros(T, k, k)
+    for b in 1:k, a in 1:k
+      v = rhs[a, b]
+      iszero(v) || (K[a, b] = v / (H[a, a] + H[b, b]))
+    end
+    return K
+  end
+  nvars = k * k
+  basis = Matrix{T}[]
+  for a in 1:k
+    E = exact_zeros(T, k, k)
+    E[a, a] = one(T)
+    push!(basis, E)
+  end
+  for b in 1:k, a in 1:(b - 1)
+    Er = exact_zeros(T, k, k)
+    Er[a, b] = one(T)
+    Er[b, a] = one(T)
+    Ei = exact_zeros(T, k, k)
+    Ei[a, b] = im
+    Ei[b, a] = -im
+    push!(basis, Er, Ei)
+  end
+  A_sys = exact_zeros(R, nvars, nvars)
+  b_sys = exact_zeros(R, nvars)
+  row = 0
+  for a in 1:k
+    row += 1
+    b_sys[row] = real(rhs[a, a])
+  end
+  for b in 1:k, a in 1:(b - 1)
+    row += 1
+    b_sys[row] = real(rhs[a, b])
+    row += 1
+    b_sys[row] = imag(rhs[a, b])
+  end
+  for (col, E) in pairs(basis)
+    HE = exact_mul(H, E)
+    L = HE + Matrix(HE')
+    r = 0
+    for a in 1:k
+      r += 1
+      A_sys[r, col] = real(L[a, a])
+    end
+    for b in 1:k, a in 1:(b - 1)
+      r += 1
+      A_sys[r, col] = real(L[a, b])
+      r += 1
+      A_sys[r, col] = imag(L[a, b])
+    end
+  end
+  coords = exact_solve(A_sys, b_sys)
+  K = exact_zeros(T, k, k)
+  for (c, E) in zip(coords, basis)
+    iszero(c) && continue
+    for j in 1:k, i in 1:k
+      v = E[i, j]
+      iszero(v) || (K[i, j] += c * v)
+    end
+  end
+  return K
+end
+
+function exact_tangent_lift(
+  dark::ExactDarkMap{T}, weights::AbstractVector{R}, target::AbstractMatrix{T}
+) where {T,R}
+  B = dark.B
+  C = dark.C
+  H = dark.H
+  n, k = size(B)
+  k == 0 && return exact_zeros(T, n, 0)
+  Ct = Matrix(C')
+  Winv = Matrix{T}(LinearAlgebra.Diagonal(inv.(weights)))
+  dark_part = exact_mul(target - exact_mul(B, exact_mul(C, target)), Ct, Winv)
+  M = exact_mul(C, target, Ct)
+  HM = exact_mul(H, M)
+  half = one(R) / 2
+  rhs = T(zero(R), half) * (HM - exact_mul(M, H))
+  K = exact_hermitian_lyapunov(H, rhs, R)
+  A = exact_zeros(T, k, k)
+  for b in 1:k
+    invw = inv(weights[b])
+    for a in 1:k
+      A[a, b] = (T(half, zero(R)) * M[a, b] + T(zero(R), one(R)) * K[a, b]) * invw
+    end
+  end
+  return exact_mul(B, A) + dark_part
+end
+
 function exact_tangent_lift(
   B::AbstractMatrix{T},
   weights::AbstractVector{R},
   target::AbstractMatrix{T},
   G::AbstractMatrix{T},
 ) where {T,R}
-  n, k = size(B)
-  k == 0 && return exact_zeros(T, n, 0)
-  Bd = Matrix(B')
-  BdG = exact_isidentity(G) ? Bd : exact_mul(Bd, G)
-  H = exact_mul(BdG, B)
-  C = exact_solve(H, BdG)
-  W = Matrix{T}(LinearAlgebra.Diagonal(weights))
-  Winv = Matrix{T}(LinearAlgebra.Diagonal(inv.(weights)))
-  Ct = Matrix(C')
-  dark = exact_mul(target - exact_mul(B, C, target), Ct, Winv)
-  M = exact_mul(C, target, Ct)
-  system = exact_zeros(R, 4 * k^2, 2 * k^2)
-  for u in 1:(2 * k ^ 2)
-    A = exact_zeros(T, k, k)
-    A[(u + 1) ÷ 2] = isodd(u) ? one(T) : im * one(T)
-    system[:, u] = exact_tangent_equations(A, W, H, R)
-  end
-  unknowns = 2 * k^2
-  rhs = vcat(exact_complex_coordinates(M, R), exact_zeros(R, 2 * k^2))
-  x = exact_min_norm_solve(system, rhs, LinearAlgebra.I)
-  A = exact_zeros(T, k, k)
-  for u in 1:unknowns
-    A[(u + 1) ÷ 2] += isodd(u) ? x[u] : im * x[u]
-  end
-  return exact_mul(B, A) + dark
-end
-
-function exact_tangent_equations(
-  A::Matrix{T}, W::Matrix{T}, H::Matrix{T}, ::Type{R}
-) where {T,R}
-  WHAW = exact_mul(W, H, A, W)
-  return vcat(
-    exact_complex_coordinates(exact_mul(W, Matrix(A')) + exact_mul(A, W), R),
-    exact_complex_coordinates(WHAW - Matrix(WHAW'), R),
-  )
+  return exact_tangent_lift(exact_dark_map(B, G), weights, target)
 end
 
 function exact_complex_coordinates(X::AbstractMatrix, ::Type{R}) where {R}
@@ -356,14 +536,44 @@ function exact_column_product(F::AbstractMatrix{T}, columns, N::AbstractMatrix) 
 end
 
 function exact_fixed_block(free, n::Int)
-  fixed = [i for i in 1:n if all(iszero(F[i, i]) for F in free)]
-  while !isempty(fixed)
-    violations = [count(j -> any(!iszero(F[i, j]) for F in free), fixed) for i in fixed]
-    worst = argmax(violations)
-    violations[worst] == 0 && return fixed
-    deleteat!(fixed, worst)
+  fixed = Int[i for i in 1:n if all(iszero(F[i, i]) for F in free)]
+  m = length(fixed)
+  m <= 1 && return fixed
+  adj = [Int[] for _ in 1:m]
+  deg = zeros(Int, m)
+  for a in 1:m, b in (a + 1):m
+    ia, ib = fixed[a], fixed[b]
+    coupled = false
+    for F in free
+      if !iszero(F[ia, ib]) || !iszero(F[ib, ia])
+        coupled = true
+        break
+      end
+    end
+    if coupled
+      push!(adj[a], b)
+      push!(adj[b], a)
+      deg[a] += 1
+      deg[b] += 1
+    end
   end
-  return fixed
+  alive = trues(m)
+  while true
+    worst = 0
+    best_deg = 0
+    for a in 1:m
+      if alive[a] && deg[a] > best_deg
+        best_deg = deg[a]
+        worst = a
+      end
+    end
+    worst == 0 && break
+    alive[worst] = false
+    for nb in adj[worst]
+      alive[nb] && (deg[nb] -= 1)
+    end
+  end
+  return Int[fixed[a] for a in 1:m if alive[a]]
 end
 
 function exact_free_directions(J::Vector{Matrix{T}}, Z::Matrix, n::Int) where {T}
@@ -1411,14 +1621,26 @@ function native_exact_static_solve(
 
   solved = copy(residual)
   for (coordinate, image) in zip(coordinates, gauge_images)
-    solved += coordinate * image
+    iszero(coordinate) && continue
+    for j in 1:n, i in 1:n
+      v = image[i, j]
+      iszero(v) || (solved[i, j] += coordinate * v)
+    end
   end
   P = dark_sandwich(dark, solved - known)
   newborn, newborn_weights = exact_psd_factor(P, R)
-  born = exact_mul(
-    newborn, Matrix{T}(LinearAlgebra.Diagonal(newborn_weights)), Matrix(newborn')
-  )
-  correction = exact_tangent_lift(active, weights, solved - known - born, metric)
+  born = exact_zeros(T, n, n)
+  for (c, w) in pairs(newborn_weights)
+    for j in 1:n
+      wj = w * conj(newborn[j, c])
+      iszero(wj) && continue
+      for i in 1:n
+        v = newborn[i, c]
+        iszero(v) || (born[i, j] += v * wj)
+      end
+    end
+  end
+  correction = exact_tangent_lift(dark, weights, solved - known - born)
   Bw = exact_mul(active, Matrix{T}(LinearAlgebra.Diagonal(weights)))
   coefficient =
     known + exact_mul(Bw, Matrix(correction')) + exact_mul(correction, Matrix(Bw')) + born
@@ -1430,6 +1652,9 @@ function native_exact_static_solve(
 end
 
 function exact_nullspace(A::Matrix{R}) where {R}
+  if flint_use_linear(size(A, 1), size(A, 2), R)
+    return flint_nullspace(A)
+  end
   rows, columns = size(A)
   M = copy(A)
   pivots = Int[]

@@ -31,6 +31,7 @@ include("gksl/floquet.jl")
 
 include("native/graded_channels.jl")
 include("native/exact_static_solve.jl")
+include("native/flint_linalg.jl")
 include("native/static_step.jl")
 include("native/operator_algebra.jl")
 include("native/algebraic_representation.jl")

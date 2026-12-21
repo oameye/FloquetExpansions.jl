@@ -26,8 +26,10 @@ const MonomialTerms{T} = Vector{Tuple{Monomial,T}}
 struct OperatorAlgebra{T,R}
   sites::Vector{AlgebraSite{R}}
   offsets::Vector{Int}
+  identity::Monomial
   products::Dict{Tuple{Monomial,Monomial},MonomialTerms{T}}
   adjoints::Dict{Monomial,MonomialTerms{T}}
+  spin_cache::Dict{Tuple{Int,Int},Vector{Vector{BigInt}}}
 end
 
 function slot_offsets(sites::Vector{AlgebraSite{R}}) where {R}
@@ -39,20 +41,21 @@ function slot_offsets(sites::Vector{AlgebraSite{R}}) where {R}
 end
 
 function OperatorAlgebra{T}(sites::Vector{AlgebraSite{R}}) where {T,R}
+  offsets = slot_offsets(sites)
+  len = isempty(sites) ? 0 : offsets[end] + site_width(sites[end])
   return OperatorAlgebra{T,R}(
     sites,
-    slot_offsets(sites),
+    offsets,
+    zeros(Int, len),
     Dict{Tuple{Monomial,Monomial},MonomialTerms{T}}(),
     Dict{Monomial,MonomialTerms{T}}(),
+    Dict{Tuple{Int,Int},Vector{Vector{BigInt}}}(),
   )
 end
 
-function monomial_length(algebra::OperatorAlgebra)
-  isempty(algebra.sites) && return 0
-  return algebra.offsets[end] + site_width(algebra.sites[end])
-end
+monomial_length(algebra::OperatorAlgebra) = length(algebra.identity)
 
-identity_monomial(algebra::OperatorAlgebra) = zeros(Int, monomial_length(algebra))
+identity_monomial(algebra::OperatorAlgebra) = algebra.identity
 
 function site_slots(algebra::OperatorAlgebra, s::Int)
   offset = algebra.offsets[s]
@@ -112,8 +115,13 @@ function site_product(
   k2, l2 = right
   terms = Tuple{Tuple{Int,Int},T}[]
   phase = site.kind == PHASE_SITE ? -im : one(T)
+  use_int = l1 <= 20 && k2 <= 20
   for j in 0:min(l1, k2)
-    c = T(binomial(big(l1), j) * binomial(big(k2), j) * factorial(big(j))) * phase^j
+    c = if use_int
+      T(binomial(l1, j) * binomial(k2, j) * factorial(j)) * phase^j
+    else
+      T(binomial(big(l1), j) * binomial(big(k2), j) * factorial(big(j))) * phase^j
+    end
     push!(terms, ((k1 + k2 - j, l1 + l2 - j), c))
   end
   return terms
@@ -260,7 +268,13 @@ function scale_operator(c::T, A::AlgebraOperator{T,R}) where {T,R}
 end
 
 Base.:-(A::AlgebraOperator) = -1 * A
-Base.:-(A::AlgebraOperator, B::AlgebraOperator) = A + (-B)
+function Base.:-(A::AlgebraOperator{T,R}, B::AlgebraOperator{T,R}) where {T,R}
+  terms = copy(A.terms)
+  for (k, v) in B.terms
+    accumulate!(terms, k, -v)
+  end
+  return AlgebraOperator{T,R}(A.algebra, terms)
+end
 function Base.zero(A::AlgebraOperator{T,R}) where {T,R}
   return AlgebraOperator{T,R}(A.algebra, Dict{Monomial,T}())
 end
@@ -355,7 +369,13 @@ end
 
 Base.:*(A::AlgebraSuperoperator, c::Number) = c * A
 Base.:-(A::AlgebraSuperoperator) = -1 * A
-Base.:-(A::AlgebraSuperoperator, B::AlgebraSuperoperator) = A + (-B)
+function Base.:-(A::AlgebraSuperoperator{T,R}, B::AlgebraSuperoperator{T,R}) where {T,R}
+  terms = copy(A.terms)
+  for (k, v) in B.terms
+    accumulate!(terms, k, -v)
+  end
+  return AlgebraSuperoperator{T,R}(A.algebra, terms)
+end
 Base.:(==)(A::AlgebraSuperoperator, B::AlgebraSuperoperator) = A.terms == B.terms
 Base.iszero(A::AlgebraSuperoperator) = isempty(A.terms)
 function Base.copy(A::AlgebraSuperoperator{T,R}) where {T,R}
@@ -375,10 +395,14 @@ function Base.:*(A::AlgebraSuperoperator{T,R}, B::AlgebraSuperoperator{T,R}) whe
   algebra = A.algebra
   terms = Dict{Tuple{Monomial,Monomial},T}()
   for ((la, ra), ca) in A.terms, ((lb, rb), cb) in B.terms
+    cab = ca * cb
     left = monomial_product(algebra, la, lb)
     right = monomial_product(algebra, rb, ra)
-    for (l, cl) in left, (r, cr) in right
-      accumulate!(terms, (l, r), ca * cb * cl * cr)
+    for (l, cl) in left
+      cabl = cab * cl
+      for (r, cr) in right
+        accumulate!(terms, (l, r), cabl * cr)
+      end
     end
   end
   return AlgebraSuperoperator{T,R}(algebra, terms)

@@ -19,27 +19,17 @@ function active_anchored_gauge_directions(
     i for i in 1:n if any(!iszero(active[i, j]) for j in axes(active, 2))
   )
   directions = AlgebraSuperoperator{T,R}[]
-  zero_frame = exact_zeros(T, n, n)
   for h in hermitian_generators(representation, selected)
-    push!(directions, native_gksl(representation, h, zero_frame))
+    push!(directions, frame_hamiltonian_direction(representation, h))
   end
-  empty_hamiltonian = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
   seen = Set{Tuple{Int,Int}}()
   for (i, μ) in pairs(core_small), ν in core_small[i:end]
     push!(seen, (μ, ν))
     if μ == ν
-      unit = copy(zero_frame)
-      unit[μ, μ] = one(T)
-      push!(directions, native_gksl(representation, empty_hamiltonian, unit))
+      push!(directions, frame_dissipator_unit(representation, μ, μ))
     else
-      real_unit = copy(zero_frame)
-      real_unit[μ, ν] = one(T)
-      real_unit[ν, μ] = one(T)
-      imag_unit = copy(zero_frame)
-      imag_unit[μ, ν] = im
-      imag_unit[ν, μ] = -im
-      push!(directions, native_gksl(representation, empty_hamiltonian, real_unit))
-      push!(directions, native_gksl(representation, empty_hamiltonian, imag_unit))
+      re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
+      push!(directions, re_dir, im_dir)
     end
   end
   for μ in all_small, ν in all_small
@@ -54,18 +44,10 @@ function active_anchored_gauge_directions(
     ) || continue
     push!(seen, (μ, ν))
     if μ == ν
-      unit = copy(zero_frame)
-      unit[μ, μ] = one(T)
-      push!(directions, native_gksl(representation, empty_hamiltonian, unit))
+      push!(directions, frame_dissipator_unit(representation, μ, μ))
     else
-      real_unit = copy(zero_frame)
-      real_unit[μ, ν] = one(T)
-      real_unit[ν, μ] = one(T)
-      imag_unit = copy(zero_frame)
-      imag_unit[μ, ν] = im
-      imag_unit[ν, μ] = -im
-      push!(directions, native_gksl(representation, empty_hamiltonian, real_unit))
-      push!(directions, native_gksl(representation, empty_hamiltonian, imag_unit))
+      re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
+      push!(directions, re_dir, im_dir)
     end
   end
   return directions
