@@ -813,7 +813,35 @@ function native_terminal_static_step(
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
 ) where {T,R}
-  ladder = extract_boson_ladder(representation, L0)
+  sites = representation.algebra.sites
+  if length(sites) >= 2 && all(s -> s.kind == BOSON_SITE, sites)
+    return solve_multimode_terminal_step(
+      representation, L0, residual, known, active, weights
+    )
+  end
+  if length(sites) == 2 &&
+    any(s -> s.kind == BOSON_SITE, sites) &&
+    any(s -> s.kind == LEVEL_SITE, sites)
+    return solve_dispersive_terminal_step(
+      representation, L0, residual, known, active, weights
+    )
+  end
+  ladder = try
+    extract_boson_ladder(representation, L0)
+  catch error
+    error isa TerminalGaugeUnsupported || rethrow()
+    if length(sites) == 1 && sites[1].kind == BOSON_SITE
+      try
+        return solve_thermal_terminal_step(
+          representation, L0, residual, known, active, weights
+        )
+      catch thermal_err
+        thermal_err isa TerminalGaugeUnsupported && throw(error)
+        rethrow()
+      end
+    end
+    rethrow()
+  end
   certify_intra_sector_nonresonance(ladder)
   n = length(representation.frame)
   CV = native_kossakowski(representation, residual)
