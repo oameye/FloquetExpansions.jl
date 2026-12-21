@@ -11,6 +11,55 @@ struct NativeRealization{F<:JumpBasis,X} <: Completion
   hamiltonian::SQA.QAdd
   generator::SQA.SuperOperator
   formal_terminal::Bool
+  certificate::GKSLCertificate
+end
+
+"""
+    certificate(expansion::FloquetExpansion) -> GKSLCertificate
+
+Return the [`GKSLCertificate`](@ref) recording the arithmetic backend, per-order solver
+provenance, micromotion coverage, and certified residual bound of a [`GKSLNormalForm`](@ref)
+expansion.
+"""
+function certificate(expansion::FloquetExpansion)
+  comp = getfield(expansion, :completion)
+  comp isa NativeRealization || throw(
+    ArgumentError("certificate is defined only on GKSLNormalForm Liouvillian expansions")
+  )
+  return comp.certificate
+end
+
+"""
+    certified_cp_threshold(expansion::FloquetExpansion; truncated=false)
+
+Return a certified lower drive-frequency bound ``\\omega_{\\mathrm{CP}}`` above which the
+expansion's Kossakowski matrix is guaranteed positive semidefinite.
+
+For a [`GKSLNormalForm`](@ref) expansion with `truncated=false` (the default), the finite
+realization `Lindbladian(expansion)` is of GKSL form for every positive drive frequency, so
+the certified threshold is `0 // 1`. With `truncated=true` on a numeric rational
+`GKSLNormalForm`, this computes an exact Sturm-certified frequency threshold above which the
+raw order-`N` truncated Kossakowski series is positive semidefinite.
+"""
+function certified_cp_threshold(expansion::FloquetExpansion; truncated::Bool=false)
+  comp = getfield(expansion, :completion)
+  comp isa NativeRealization || throw(
+    ArgumentError(
+      "certified_cp_threshold is defined on GKSLNormalForm Liouvillian expansions"
+    ),
+  )
+  truncated || return zero(Rational{BigInt})
+  data = comp.factorization
+  data isa NativeExpansionData || return nothing
+  T = typeof(data.representation.metric[1, 1])
+  T <: Complex{<:Rational} || throw(
+    ArgumentError(
+      "truncated=true certified_cp_threshold requires numeric rational coefficients"
+    ),
+  )
+  rep = data.representation
+  C_series = [native_kossakowski(rep, E) for E in data.recurrence.E]
+  return polynomial_matrix_psd_threshold(C_series)
 end
 
 function lift_harmonics(lift::CoefficientLift, harmonics::Dict, wd::Symbolics.Num)
@@ -184,7 +233,10 @@ function floquet_expansion_impl(
   provenance::R,
 ) where {R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
-  coefficients = native_coefficients(generator, gauge.negative)
+  if gauge.arithmetic isa CertifiedFloat
+    return floquet_expansion_certified_float(generator, gauge, order, provenance)
+  end
+  coefficients = native_coefficients(generator, gauge.negative, gauge.assumptions)
   data = try
     native_expansion_data(
       coefficients,
@@ -238,6 +290,15 @@ function native_floquet_expansion(
   graded = native_finite_kossakowski(data, N)
   finite = native_finite_generator(data, lift, graded, wd, N)
   retained = retained_native_kossakowski(data, support, wd, N, coefficients)
+  cert = GKSLCertificate(
+    coefficients isa ExactCoefficients ? :exact_rational : :exact_symbolic,
+    copy(data.recurrence.methods),
+    1:polynomial_orders,
+    formal_terminal,
+    0.0,
+    gauge.catalyst,
+    coefficients isa ParameterCoefficients ? copy(coefficients.assumptions) : SQA.CNum[],
+  )
   realization = NativeRealization(
     basis,
     retained,
@@ -249,6 +310,7 @@ function native_floquet_expansion(
     H,
     finite,
     formal_terminal,
+    cert,
   )
   return FloquetExpansion(
     generator, micromotion, effective, gauge, order, realization, provenance

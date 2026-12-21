@@ -49,11 +49,18 @@ The gauge whose micromotion is the van Vleck micromotion followed by a static si
 _Avoid_: calling it a van Vleck expansion or a positive completion; it changes the retained coefficients, and completion never does.
 
 **Terminal isospectral gauge**:
-The formal static gauge used at the last retained order of `GKSLNormalForm` when no polynomial static gauge exists on a non-resonant single-mode bosonic ladder. It adds a GKSL defect whose exact bivariate polynomial spectral invariant vanishes identically across the Fock lattice, preserving the van Vleck spectrum through the retained order while keeping the finite effective generator GKSL; its static micromotion generator has no finite polynomial representation, so `micromotion` is available only through the previous order.
+The formal static gauge used at the last retained order of `GKSLNormalForm` when no polynomial static gauge exists on a certified bosonic, thermal Kerr, factorized multi-mode, dispersive cavity-qubit, or Jaynes–Cummings ladder. It adds a GKSL defect whose exact spectral invariant vanishes identically across the ladder, preserving the van Vleck spectrum through the retained order while keeping the finite effective generator GKSL; its static micromotion generator has no finite polynomial representation, so `micromotion` is available only through the previous order.
 _Avoid_: calling the omitted static micromotion zero or treating the terminal defect as a polynomial static similarity.
 
 **Sign region**:
-The orthant of symbolic parameters in which a GKSL normal form with symbolic coefficients holds: the drive frequency and every parameter positive, except those declared negative. Every sign decision of the construction must be fixed throughout it.
+The orthant or simplicial linear cone of symbolic parameters in which a GKSL normal form with symbolic coefficients holds: the drive frequency and every parameter positive, except those declared in `negative`, further intersected with any linear inequalities passed via `assumptions`. Every sign decision of the construction must be fixed throughout it.
+
+**GKSL certificate**:
+The structured provenance record (`GKSLCertificate`, read via `certificate`) attached to every `GKSLNormalForm` expansion. It records the arithmetic backend (`:exact_rational`, `:exact_symbolic`, or `:certified_float`), the per-order solver engine that closed each retained order, the orders with polynomial micromotion, whether a formal terminal gauge was used, the certified relative residual bound, any active catalyst weight, and declared linear cone assumptions.
+
+**Certified float arithmetic**:
+The opt-in floating-point arithmetic selector `CertifiedFloat(; rtol)` for finite-level `GKSLNormalForm` expansions. It runs the expansion in `ComplexF64` via LAPACK Schur decomposition and triangular Bartels–Stewart solves, and certifies every retained order a posteriori against Sylvester commutator, GKSL reconstruction, and Kossakowski eigenvalue residuals bounded by `rtol`.
+_Avoid_: treating `CertifiedFloat` as unverified floating-point output or using it with symbolic parameters.
 
 **Expansion algorithm**:
 The procedure that computes the coefficients a gauge fixes. Algorithms for the same gauge produce identical retained effective components and micromotion; they differ only in intermediate quantities and cost.

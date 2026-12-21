@@ -11,10 +11,17 @@ struct NativeStaticStep{X,O,S}
   solution::S
   formal::Bool
   defect::X
+  method::Symbol
+end
+
+function NativeStaticStep(E, S, H, solution, formal::Bool, defect)
+  return NativeStaticStep(
+    E, S, H, solution, formal, defect, formal ? :terminal_gauge : :primal_polynomial
+  )
 end
 
 function NativeStaticStep(E, S, H, solution)
-  return NativeStaticStep(E, S, H, solution, false, zero(E))
+  return NativeStaticStep(E, S, H, solution, false, zero(E), :primal_polynomial)
 end
 
 native_commutator(A, B) = A * B - B * A

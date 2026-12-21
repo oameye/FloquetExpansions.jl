@@ -83,7 +83,44 @@ end
 VanVleck(; algorithm::ExpansionAlgorithm=HoriDeprit()) = VanVleck(algorithm)
 
 """
-    GKSLNormalForm(; algorithm=HoriDeprit(), negative=(), catalyst=nothing)
+    NativeArithmetic
+
+Abstract selector for the arithmetic backend used by [`GKSLNormalForm`](@ref).
+
+The implemented backends are [`ExactArithmetic`](@ref) (the default) and
+[`CertifiedFloat`](@ref).
+"""
+abstract type NativeArithmetic end
+
+"""
+    ExactArithmetic <: NativeArithmetic
+
+Use exact rational (`Rational{Int128}` / `Rational{BigInt}`) or exact symbolic rational-function
+arithmetic in [`GKSLNormalForm`](@ref). This is the default arithmetic backend.
+"""
+struct ExactArithmetic <: NativeArithmetic end
+
+"""
+    CertifiedFloat(; rtol=1e-10) <: NativeArithmetic
+
+Opt-in floating-point Schur / Bartels–Stewart backend for finite-level (`NLevelSpace` /
+`PauliSpace`) models in [`GKSLNormalForm`](@ref). It runs the expansion in `ComplexF64`
+matrix arithmetic and certifies every retained order a posteriori against the Sylvester
+commutator, GKSL reconstruction, and Kossakowski eigenvalue tolerances bounded by `rtol`.
+"""
+struct CertifiedFloat <: NativeArithmetic
+  rtol::Float64
+  function CertifiedFloat(rtol::Real)
+    r = Float64(rtol)
+    (isfinite(r) && r > 0.0) || throw(ArgumentError("rtol must be a finite positive real"))
+    return new(r)
+  end
+end
+
+CertifiedFloat(; rtol::Real=1.0e-10) = CertifiedFloat(rtol)
+
+"""
+    GKSLNormalForm(; algorithm=HoriDeprit(), negative=(), assumptions=(), catalyst=nothing, arithmetic=ExactArithmetic())
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the
 van Vleck micromotion, chosen order by order so that every truncation of the effective generator
@@ -110,12 +147,19 @@ as the two real parameters `real(α)` and `imag(α)`. The drive frequency may no
 coefficient. Every parameter and the drive frequency are taken positive, except those listed in
 `negative`, which are taken negative; [`positivity_conditions`](@ref) lists these signs.
 
-Every sign the construction decides must follow from these signs alone, so the result holds
-throughout the sign region. A sign that does not, such as that of `κ - γ`, throws an
-`ArgumentError`. The result holds wherever every [`regularity_conditions`](@ref) entry is
-nonzero: these are the irreducible denominators of the returned coefficients, and where they
-are nonzero the GKSL form and the van Vleck spectrum extend from generic parameters by
-continuity.
+Every sign the construction decides must follow from these signs and any linear inequalities
+declared in `assumptions` (for example `assumptions=(κ_down - κ_up, Δ - χ)`), so the result
+holds throughout the declared simplicial cone. A sign that does not, such as that of `κ - γ`
+without an assumption, throws an `ArgumentError`. The result holds wherever every
+[`regularity_conditions`](@ref) entry is nonzero: these are the irreducible denominators of the
+returned coefficients, and where they are nonzero the GKSL form and the van Vleck spectrum extend
+from generic parameters by continuity.
+
+`arithmetic` selects the [`NativeArithmetic`](@ref) backend: [`ExactArithmetic`](@ref) (the
+default) or [`CertifiedFloat`](@ref) for opt-in certified `ComplexF64` Schur expansions of
+finite-level numeric models. Every `GKSLNormalForm` expansion attaches a [`GKSLCertificate`](@ref)
+readable with [`certificate`](@ref) and a certified CP threshold readable with
+[`certified_cp_threshold`](@ref).
 
 # Restrictions
 
@@ -185,23 +229,39 @@ julia> channels(x)[2]
 ```
 """
 struct GKSLNormalForm{
-  A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}},C<:Union{Nothing,Rational{BigInt}}
+  A<:ExpansionAlgorithm,
+  N<:Tuple{Vararg{Symbolics.Num}},
+  S<:Tuple{Vararg{Any}},
+  C<:Union{Nothing,Rational{BigInt}},
+  M<:NativeArithmetic,
 } <: Gauge
   algorithm::A
   negative::N
+  assumptions::S
   catalyst::C
+  arithmetic::M
 end
 
 function GKSLNormalForm(
   algorithm::A, negative::N
 ) where {A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}}}
-  return GKSLNormalForm(algorithm, negative, nothing)
+  return GKSLNormalForm(algorithm, negative, (), nothing, ExactArithmetic())
+end
+
+function GKSLNormalForm(
+  algorithm::A, negative::N, catalyst::C
+) where {
+  A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}},C<:Union{Nothing,Rational{BigInt}}
+}
+  return GKSLNormalForm(algorithm, negative, (), catalyst, ExactArithmetic())
 end
 
 function GKSLNormalForm(;
   algorithm::ExpansionAlgorithm=HoriDeprit(),
   negative=(),
+  assumptions=(),
   catalyst::Union{Nothing,Rational}=nothing,
+  arithmetic::NativeArithmetic=ExactArithmetic(),
 )
   cat = if isnothing(catalyst)
     nothing
@@ -209,7 +269,13 @@ function GKSLNormalForm(;
     catalyst > 0 || throw(ArgumentError("catalyst must be a strictly positive rational"))
     Rational{BigInt}(catalyst)
   end
-  return GKSLNormalForm(algorithm, Tuple(Symbolics.Num(p) for p in negative), cat)
+  return GKSLNormalForm(
+    algorithm,
+    Tuple(Symbolics.Num(p) for p in negative),
+    Tuple(assumptions),
+    cat,
+    arithmetic,
+  )
 end
 
 """

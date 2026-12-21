@@ -203,4 +203,65 @@ order ``N``.
 Any obstruction where neither a polynomial static gauge nor a certified terminal isospectral gauge
 exists is reported rather than approximated.
 
+## Exact solver stack and extended engines
+
+At each order ``n``, the static slot dispatches through a tiered exact hierarchy before falling
+back to a formal terminal oracle at the last retained order ``N``:
+
+1. **Primal polynomial static gauge.** Searches HP/TP GKSL static generators of bounded polynomial
+   degree (with optional active-anchored higher-degree directions and active-catalyzed birth when
+   `catalyst` is enabled). All exact rational solves, RREF, nullspaces, and matrix products use
+   FLINT (`Nemo.QQMatrix` / `ZZMatrix`) with rowwise denominator clearing and interleaved complex
+   realification. The convex dark-quotient feasibility solver performs coordinate and rotated
+   common-kernel facial reduction, minimal-rank face snapping, and exact-certified interior-point
+   search with `FarkasCertificate` infeasibility certificates.
+2. **Prosen third-quantization quadratic engine.** When ``\mathcal L_0`` is an arbitrary ``M``-mode
+   quadratic bosonic generator (including squeezing, thermal or squeezed baths, beam splitters,
+   linear drives, resonances, and Jordan blocks), an exact Lyapunov similarity transforms
+   ``\mathcal L_0`` to normal form and solves ``[\mathcal L_0, \mathcal S_n] = \Delta_n``
+   explicitly on finite bi-degree blocks, preserving full polynomial micromotion at every order.
+3. **Exact finite-level Frobenius Sylvester engine.** For arbitrary pure finite-level systems
+   (`NLevelSpace` / `PauliSpace`, ``d \ge 3``) with arbitrary coherent couplings, resonances, or
+   multi-steady-state decoherence-free subspaces, an ``O(d^6)`` Frobenius rational canonical form
+   and univariate Bézout `gcdx` companion Sylvester solver construct the exact dual commutant,
+   solve ``[\mathcal L_0, \mathcal S_n] = \Delta_n`` explicitly, and project onto Hermitian- and
+   trace-preserving static gauges.
+4. **Extended algebraic terminal oracles.** At the last retained order ``N``, certified infinite-
+   dimensional ladders beyond single-mode loss are solved through exact spectral invariants:
+   thermal Kerr with optional pure dephasing (via univariate-in-``q`` quadratic-extension
+   ``\mathfrak{su}(1,1)`` invariants), factorized multi-mode bosonic ladders, acyclic or
+   cyclic/thermal dispersive cavity-qubit ladders, and the Jaynes–Cummings ladder over
+   ``\mathbb Q(N, N')``.
+
+## Linear parameter cones and tiered positivity
+
+With symbolic parameters, `GKSLNormalForm` certifies signs of rational functions in `ParameterScalar`
+over the declared sign region through a tiered exact pipeline: constant-sign monomial check,
+positive-orthant sample refutation, exact univariate Sturm chains on ``(0, \infty)``, Pólya
+simplex multipliers, multivariate quadratic sum-of-squares via exact `LDL^\dagger`, and
+irreducible-factor sign analysis.
+
+Passing linear inequalities via `assumptions = (κ_down - κ_up, Δ - χ)` restricts the parameter
+space to a rational simplicial cone ``H p \in \mathbb R_{>0}^v`` with exact rational inverse
+``p = M u``. Every internal symbolic computation runs in the positive cone coordinates ``u``,
+and all lifted coefficients, `positivity_conditions`, and `regularity_conditions` are mapped back
+to the original physical parameters.
+
+## Certified float backend and provenance certificates
+
+For larger finite-level numeric models where exact rational arithmetic grows costly, passing
+`arithmetic = CertifiedFloat(; rtol=1e-10)` switches the static slot to a `ComplexF64` LAPACK
+Schur and triangular Bartels–Stewart solver with exact orthogonal HP/TP projection and barrier
+PSD search. Every retained order is certified a posteriori against the Sylvester commutator error,
+GKSL reconstruction error, and Kossakowski eigenvalue bound relative to `rtol`; any failure throws
+rather than returning an uncertified generator.
+
+Every `GKSLNormalForm` expansion carries a [`GKSLCertificate`](@ref) accessible via
+[`certificate`](@ref), recording the arithmetic backend, the per-order solver engine, micromotion
+coverage, formal-terminal flag, certified residual bound, catalyst weight, and cone assumptions.
+[`certified_cp_threshold`](@ref) returns `0 // 1` for the finite GKSL normal form and, with
+`truncated=true` on a numeric rational expansion, computes an exact Sturm-certified lower bound
+``\omega_{\mathrm{CP}}`` above which the raw order-``N`` truncated Kossakowski series is positive
+semidefinite.
+
 See [Floquet expansion](@ref) for the user workflow.

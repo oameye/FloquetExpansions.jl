@@ -46,7 +46,9 @@ include("native/sqa_lowering.jl")
 include("native/recurrence.jl")
 include("native/driver.jl")
 include("native/parameter_field.jl")
+include("native/certificate.jl")
 include("native/realization.jl")
+include("native/certified_float.jl")
 
 include("kraus/time_kernel.jl")
 include("kraus/no_jump_frame.jl")
@@ -65,7 +67,15 @@ include("completion/positive_completion.jl")
 
 export BlochFeshbach, HoriDeprit
 export GKSLNormalForm,
-  Gauge, PeriodicGenerator, QuasienergyOperator, VanVleck, harmonic_range
+  ExactArithmetic,
+  CertifiedFloat,
+  certificate,
+  certified_cp_threshold,
+  Gauge,
+  PeriodicGenerator,
+  QuasienergyOperator,
+  VanVleck,
+  harmonic_range
 export antiderivative, derivative, harmonics, support, time_average
 export FloquetExpansion,
   effective_component, effective_generator, floquet_expansion, micromotion, order
@@ -85,8 +95,10 @@ CompletionAlgorithm,
 CompletionFactorization,
 CompletionObstruction,
 FractionalJumpOnset,
+GKSLCertificate,
 GramFactorization,
 GramStage,
+NativeArithmetic,
 SpectralFactorization,
 Uncompleted,
 ExpansionAlgorithm

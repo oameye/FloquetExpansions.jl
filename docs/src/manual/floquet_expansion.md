@@ -55,6 +55,12 @@ to [`VanVleck`](@ref) wherever a static gauge is needed.
 
 ```@docs
 GKSLNormalForm
+NativeArithmetic
+ExactArithmetic
+CertifiedFloat
+GKSLCertificate
+certificate
+certified_cp_threshold
 ```
 
 ## Computing an expansion

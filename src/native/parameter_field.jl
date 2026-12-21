@@ -80,6 +80,138 @@ function all_same_sign(p::Nemo.QQMPolyRingElem)
   return s
 end
 
+function mpoly_eval_positive(p::Nemo.QQMPolyRingElem, point::Vector{Nemo.QQFieldElem})
+  acc = zero(Nemo.QQ)
+  for (c, exps) in zip(Nemo.coefficients(p), Nemo.exponent_vectors(p))
+    term = c
+    for (i, e) in pairs(exps)
+      iszero(e) || (term *= point[i]^e)
+    end
+    acc += term
+  end
+  return acc
+end
+
+function sample_refutes_definite_sign(p::Nemo.QQMPolyRingElem)
+  active_vars = Int[i for i in 1:MAXIMUM_PARAMETERS if Nemo.degree(p, i) > 0]
+  isempty(active_vars) && return false
+  pt = fill(one(Nemo.QQ), MAXIMUM_PARAMETERS)
+  s0 = Nemo.sign(Int, mpoly_eval_positive(p, pt))
+  s0 == 0 && return true
+  for k in 1:4
+    for (idx, v) in pairs(active_vars)
+      pt[v] = Nemo.QQ(k + idx, 2 * k + 1)
+    end
+    sk = Nemo.sign(Int, mpoly_eval_positive(p, pt))
+    sk != s0 && return true
+    for (idx, v) in pairs(active_vars)
+      pt[v] = Nemo.QQ(3 * k + idx, 1)
+    end
+    sk2 = Nemo.sign(Int, mpoly_eval_positive(p, pt))
+    sk2 != s0 && return true
+  end
+  return false
+end
+
+function sturm_sign_variations(signs::Vector{Int})
+  count_v = 0
+  prev = 0
+  for s in signs
+    s == 0 && continue
+    if prev != 0 && s != prev
+      count_v += 1
+    end
+    prev = s
+  end
+  return count_v
+end
+
+function univariate_sturm_sign_positive_ray(p::Nemo.QQMPolyRingElem, var_idx::Int)
+  U, x = Nemo.polynomial_ring(Nemo.QQ, :x)
+  f = zero(U)
+  for (c, exps) in zip(Nemo.coefficients(p), Nemo.exponent_vectors(p))
+    f += c * x^exps[var_idx]
+  end
+  iszero(f) && return 0, false
+  Nemo.degree(f) == 0 && return Nemo.sign(Int, Nemo.leading_coefficient(f)), true
+  df = Nemo.derivative(f)
+  g = gcd(f, df)
+  f0 = Nemo.divexact(f, g)
+  chain = Nemo.QQPolyRingElem[f0, Nemo.derivative(f0)]
+  while Nemo.degree(chain[end]) > 0
+    r = rem(chain[end - 1], chain[end])
+    iszero(r) && break
+    push!(chain, -r)
+  end
+  signs_zero = Int[]
+  signs_inf = Int[]
+  for poly in chain
+    iszero(poly) && continue
+    push!(signs_inf, Nemo.sign(Int, Nemo.leading_coefficient(poly)))
+    d_poly = Nemo.degree(poly)
+    low_s = 0
+    for k in 0:d_poly
+      ck = Nemo.coeff(poly, k)
+      if !iszero(ck)
+        low_s = Nemo.sign(Int, ck)
+        break
+      end
+    end
+    push!(signs_zero, low_s)
+  end
+  n_roots = sturm_sign_variations(signs_zero) - sturm_sign_variations(signs_inf)
+  n_roots == 0 || return 0, true
+  return Nemo.sign(Int, Nemo.leading_coefficient(f)), true
+end
+
+function quadratic_sos_sign(p::Nemo.QQMPolyRingElem)
+  active_vars = Int[i for i in 1:MAXIMUM_PARAMETERS if Nemo.degree(p, i) > 0]
+  isempty(active_vars) && return 0
+  for exps in Nemo.exponent_vectors(p)
+    sum(exps) <= 2 || return 0
+  end
+  k = length(active_vars)
+  pos_of = Dict{Int,Int}(v => i for (i, v) in pairs(active_vars))
+  R = Rational{BigInt}
+  Q = exact_zeros(R, k + 1, k + 1)
+  for (c, exps) in zip(Nemo.coefficients(p), Nemo.exponent_vectors(p))
+    r = flint_from_qq(R, c)
+    nz = Tuple{Int,Int}[]
+    for (i, e) in pairs(exps)
+      iszero(e) || push!(nz, (pos_of[i], e))
+    end
+    if isempty(nz)
+      Q[1, 1] += r
+    elseif length(nz) == 1
+      idx, e = nz[1]
+      if e == 1
+        Q[1, idx + 1] += r / 2
+        Q[idx + 1, 1] += r / 2
+      else
+        Q[idx + 1, idx + 1] += r
+      end
+    else
+      i1, _ = nz[1]
+      i2, _ = nz[2]
+      Q[i1 + 1, i2 + 1] += r / 2
+      Q[i2 + 1, i1 + 1] += r / 2
+    end
+  end
+  Q_c = Complex{R}[Complex{R}(Q[i, j], zero(R)) for i in 1:(k + 1), j in 1:(k + 1)]
+  if exact_is_positive_definite(Q_c, R)
+    return 1
+  end
+  if exact_is_positive_definite(-Q_c, R)
+    return -1
+  end
+  if iszero(Q[1, 1]) && all(iszero, Q[1, :])
+    Qh = Complex{R}[Complex{R}(Q[i + 1, j + 1], zero(R)) for i in 1:k, j in 1:k]
+    exact_is_positive_definite(Qh, R) && return 1
+    exact_is_positive_definite(-Qh, R) && return -1
+  end
+  return 0
+end
+
 function polya_sign(p::Nemo.QQMPolyRingElem)
   s = all_same_sign(p)
   s != 0 && return s
@@ -106,15 +238,41 @@ function polya_sign(p::Nemo.QQMPolyRingElem)
   return 0
 end
 
+function factor_definite_sign(f::Nemo.QQMPolyRingElem)
+  s = all_same_sign(f)
+  s != 0 && return s
+  active = Int[i for i in 1:MAXIMUM_PARAMETERS if Nemo.degree(f, i) > 0]
+  if length(active) == 1
+    su, decided = univariate_sturm_sign_positive_ray(f, active[1])
+    decided && return su
+  end
+  ps = polya_sign(f)
+  ps != 0 && return ps
+  qs = quadratic_sos_sign(f)
+  qs != 0 && return qs
+  return 0
+end
+
 function definite_sign(p::Nemo.QQMPolyRingElem, a::ParameterScalar)
   s = all_same_sign(p)
   s != 0 && return s
+  sample_refutes_definite_sign(p) && throw(ParameterSignError(a))
+  active = Int[i for i in 1:MAXIMUM_PARAMETERS if Nemo.degree(p, i) > 0]
+  if length(active) == 1
+    su, decided = univariate_sturm_sign_positive_ray(p, active[1])
+    if decided
+      su == 0 && throw(ParameterSignError(a))
+      return su
+    end
+  end
   ps = polya_sign(p)
   ps != 0 && return ps
+  qs = quadratic_sos_sign(p)
+  qs != 0 && return qs
   fac = Nemo.factor(p)
   overall = Nemo.sign(Int, Nemo.constant_coefficient(Nemo.unit(fac)))
   for (f, e) in fac
-    sf = polya_sign(f)
+    sf = factor_definite_sign(f)
     sf == 0 && throw(ParameterSignError(a))
     isodd(e) && (overall *= sf)
   end
@@ -146,11 +304,11 @@ function exact_scalar_majorant(a::ParameterScalar)
 end
 
 function certify_kerr_ratio_nonresonant(c1::ParameterScalar, c2::ParameterScalar)
-  exact_definitely_nonnegative(c1 / c2) && return true
+  exact_definitely_positive((c1 + c2) / c2) && return true
   return throw(
     TerminalGaugeUnsupported(
-      "global non-resonance cannot be certified across the sign region because the linear " *
-      "and Kerr terms do not have the same sign",
+      "global non-resonance cannot be certified across the sign region because " *
+      "(c1 + c2) / c2 is not strictly positive",
     ),
   )
 end
@@ -175,6 +333,18 @@ end
 struct ParameterCoefficients
   parameters::Vector{Symbolics.Num}
   signs::Vector{Int}
+  cone_forward::Matrix{Rational{BigInt}}
+  cone_inverse::Matrix{Rational{BigInt}}
+  assumptions::Vector{SQA.CNum}
+end
+
+function ParameterCoefficients(parameters::Vector{Symbolics.Num}, signs::Vector{Int})
+  v = length(parameters)
+  H = exact_zeros(Rational{BigInt}, v, v)
+  for i in 1:v
+    H[i, i] = Rational{BigInt}(signs[i])
+  end
+  return ParameterCoefficients(parameters, signs, H, copy(H), SQA.CNum[])
 end
 
 function collect_parameters!(found::Vector{Symbolics.Num}, c::SQA.CNum)
@@ -217,8 +387,106 @@ function checked_native_parameters(
   return parameters
 end
 
+function parse_linear_assumption(expr, parameters::Vector{Symbolics.Num}, wd::Symbolics.Num)
+  v = length(parameters)
+  row = exact_zeros(Rational{BigInt}, v)
+  cnum = convert(SQA.CNum, expr)
+  terms = native_coefficient_terms(cnum)
+  isempty(terms) &&
+    throw(ArgumentError("linear assumption $expr cannot be identically zero"))
+  for term in terms
+    coeff = exact_scalar(Complex{Rational{BigInt}}, term.scalar)
+    iszero(imag(coeff)) ||
+      throw(ArgumentError("linear assumption $expr must have real rational coefficients"))
+    length(term.powers) == 1 || throw(
+      ArgumentError(
+        "assumptions must be homogeneous linear combinations of parameters: $expr"
+      ),
+    )
+    sym, exp = only(term.powers)
+    isequal(sym, wd) &&
+      throw(ArgumentError("the drive frequency cannot appear in linear assumptions"))
+    exp == 1 || throw(
+      ArgumentError("assumptions must be linear in the parameters, found $sym^($exp)")
+    )
+    idx = findfirst(p -> isequal(p, sym), parameters)
+    isnothing(idx) && throw(
+      ArgumentError("parameter $sym in assumption $expr does not occur in the generator")
+    )
+    row[idx] += real(coeff)
+  end
+  all(iszero, row) &&
+    throw(ArgumentError("linear assumption $expr cannot be identically zero"))
+  return row, cnum
+end
+
+function cone_subsets(n::Int, k::Int)
+  out = Vector{Int}[]
+  cur = Int[]
+  function rec(start::Int)
+    if length(cur) == k
+      push!(out, copy(cur))
+      return nothing
+    end
+    for i in start:(n - (k - length(cur)) + 1)
+      push!(cur, i)
+      rec(i + 1)
+      pop!(cur)
+    end
+    return nothing
+  end
+  rec(1)
+  return out
+end
+
+function build_simplicial_cone(
+  signs::Vector{Int}, user_rows::Vector{Vector{Rational{BigInt}}}
+)
+  v = length(signs)
+  m = length(user_rows)
+  m <= v || throw(
+    ArgumentError(
+      "at most $v independent linear assumptions are supported for $v parameters"
+    ),
+  )
+  R_all = exact_zeros(Rational{BigInt}, v + m, v)
+  for i in 1:v
+    R_all[i, i] = Rational{BigInt}(signs[i])
+  end
+  for (k, row) in pairs(user_rows)
+    R_all[v + k, :] = row
+  end
+  for chosen_base in cone_subsets(v, v - m)
+    H = exact_zeros(Rational{BigInt}, v, v)
+    for k in 1:m
+      H[k, :] = user_rows[k]
+    end
+    for (idx, b) in pairs(chosen_base)
+      H[m + idx, b] = Rational{BigInt}(signs[b])
+    end
+    M = try
+      exact_solve(H, Matrix{Rational{BigInt}}(LinearAlgebra.I, v, v))
+    catch error
+      error isa ArgumentError && continue
+      rethrow()
+    end
+    RM = exact_mul(R_all, M)
+    if all(x -> x >= 0, RM)
+      return H, M
+    end
+  end
+  return throw(
+    ArgumentError(
+      "the declared linear assumptions and parameter signs do not form a simplicial " *
+      "positive cone; provide at most $v independent facet inequalities",
+    ),
+  )
+end
+
 function native_coefficients(
-  generator::PeriodicGenerator{SQA.SuperOperator}, negative::Tuple{Vararg{Symbolics.Num}}
+  generator::PeriodicGenerator{SQA.SuperOperator},
+  negative::Tuple{Vararg{Symbolics.Num}},
+  assumptions::Tuple=(),
 )
   parameters = checked_native_parameters(
     generator, MAXIMUM_PARAMETERS, "the GKSL normal form"
@@ -231,9 +499,25 @@ function native_coefficients(
       ArgumentError("the parameter $p declared negative does not occur in the generator")
     )
   end
-  isempty(parameters) && return ExactCoefficients()
+  if isempty(parameters)
+    isempty(assumptions) || throw(
+      ArgumentError(
+        "assumptions were provided, but the generator has no symbolic parameters"
+      ),
+    )
+    return ExactCoefficients()
+  end
   signs = [any(q -> isequal(q, p), negative) ? -1 : 1 for p in parameters]
-  return ParameterCoefficients(parameters, signs)
+  isempty(assumptions) && return ParameterCoefficients(parameters, signs)
+  user_rows = Vector{Rational{BigInt}}[]
+  user_exprs = SQA.CNum[]
+  for expr in assumptions
+    row, cnum = parse_linear_assumption(expr, parameters, generator.wd)
+    push!(user_rows, row)
+    push!(user_exprs, cnum)
+  end
+  H, M = build_simplicial_cone(signs, user_rows)
+  return ParameterCoefficients(parameters, signs, H, M, user_exprs)
 end
 
 function native_expansion_data(
@@ -256,7 +540,17 @@ function native_expansion_data(
   catalyst::Union{Nothing,Rational{BigInt}}=nothing,
 )
   T = Complex{ParameterScalar}
-  values = T[s * parameter_variable(i) for (i, s) in pairs(coefficients.signs)]
+  v = length(coefficients.parameters)
+  M = coefficients.cone_inverse
+  values = Vector{T}(undef, v)
+  for i in 1:v
+    acc = zero(ParameterScalar)
+    for l in 1:v
+      c = M[i, l]
+      iszero(c) || (acc += ParameterScalar(c) * parameter_variable(l))
+    end
+    values[i] = T(acc)
+  end
   lowering = SQALowering{T}(generator, coefficients.parameters, values)
   try
     return native_expansion_data(lowering, algorithm, generator, N, gauge_degree, catalyst)
@@ -265,15 +559,22 @@ function native_expansion_data(
     value = parameter_coefficient(coefficients, error.value)
     throw(
       ArgumentError(
-        "the sign of $value is not fixed by the declared parameter signs; pass `negative` " *
-        "to GKSLNormalForm or substitute exact values for some parameters",
+        "the sign of $value is not fixed by the declared parameter signs or assumptions; " *
+        "pass `negative` or `assumptions` to GKSLNormalForm or substitute exact values",
       ),
     )
   end
 end
 
 function parameter_term(coefficients::ParameterCoefficients, i::Int)
-  return convert(SQA.CNum, coefficients.signs[i] * coefficients.parameters[i])
+  H = coefficients.cone_forward
+  acc = zero(SQA.CNum)
+  for j in eachindex(coefficients.parameters)
+    c = H[i, j]
+    iszero(c) && continue
+    acc += convert(SQA.CNum, c) * convert(SQA.CNum, coefficients.parameters[j])
+  end
+  return acc
 end
 
 function parameter_polynomial(coefficients::ParameterCoefficients, p::Nemo.QQMPolyRingElem)

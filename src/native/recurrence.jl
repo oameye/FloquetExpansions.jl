@@ -7,10 +7,11 @@ struct NativeRecurrence{X,O,T}
   kick::Vector{Harmonics{X}}
   channels::Vector{GradedChannel{T}}
   formal_terminal::Bool
+  methods::Vector{Symbol}
 end
 
-function NativeRecurrence(E, S, H, kick, channels)
-  return NativeRecurrence(E, S, H, kick, channels, false)
+function NativeRecurrence(E, S, H, kick, channels, formal_terminal::Bool=false)
+  return NativeRecurrence(E, S, H, kick, channels, formal_terminal, Symbol[])
 end
 
 function harmonic_combine(A::Harmonics{X}, B::Harmonics{X}, α::Number, β::Number) where {X}
@@ -250,6 +251,7 @@ mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
   terminal_defect::X
   catalysts::Dict{Int,X}
   use_catalyst::Bool
+  methods::Vector{Symbol}
 end
 
 function static_slot!(slot::GKSLSlot, order::Int, Vhat)
@@ -287,12 +289,21 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
       rates,
       empty_family,
     )
-    step = NativeStaticStep(E_cat, S_total, native_hamiltonian(representation, E_cat), sol)
+    step = NativeStaticStep(
+      E_cat,
+      S_total,
+      native_hamiltonian(representation, E_cat),
+      sol,
+      false,
+      zero(E_cat),
+      :active_catalyzed,
+    )
   end
   if step.formal
     slot.formal_terminal = true
     slot.terminal_defect = step.defect
   end
+  push!(slot.methods, step.method)
   push!(slot.H, step.H)
   accept_native_step!(channels, indices, step, order)
   check_native_coefficient(representation, step.E, channels, order, dimension)
@@ -318,6 +329,7 @@ struct RecurrenceCheckpoint{X,O,T}
   H::Vector{O}
   kick::Vector{Harmonics{X}}
   channels::Vector{GradedChannel{T}}
+  methods::Vector{Symbol}
 end
 
 function snapshot_channels(channels::Vector{GradedChannel{T}}) where {T}
@@ -333,6 +345,7 @@ function snapshot_state(
   H::Vector{O},
   kick::Vector{Harmonics{X}},
   channels::Vector{GradedChannel{T}},
+  methods::Vector{Symbol},
 ) where {X,O,T}
   return RecurrenceCheckpoint{X,O,T}(
     copy(E),
@@ -340,6 +353,7 @@ function snapshot_state(
     copy(H),
     Harmonics{X}[copy(h) for h in kick],
     snapshot_channels(channels),
+    copy(methods),
   )
 end
 
@@ -369,7 +383,7 @@ function floquet_recurrence(
 
   for order in start_order:N
     if !isnothing(checkpoints)
-      checkpoints[order] = snapshot_state(E, S, slot.H, Y, slot.channels)
+      checkpoints[order] = snapshot_state(E, S, slot.H, Y, slot.channels, slot.methods)
     end
     offset = intrinsic_offset(bf_truncated_kick(Y, order), S, order, identity, zero_element)
     base = -offset
@@ -419,7 +433,7 @@ function floquet_recurrence(
 
   for order in start_order:N
     if !isnothing(checkpoints)
-      checkpoints[order] = snapshot_state(E, S, slot.H, G, slot.channels)
+      checkpoints[order] = snapshot_state(E, S, slot.H, G, slot.channels, slot.methods)
     end
     truncated = hd_truncated_generator(G, order)
     kick = kick_exp(truncated, identity, order)
@@ -481,6 +495,7 @@ function native_recurrence(
       snapshot_channels(resume_state.channels)
     end
     H = isnothing(resume_state) ? [H0] : copy(resume_state.H)
+    methods = isnothing(resume_state) ? Symbol[] : copy(resume_state.methods)
     slot = GKSLSlot(
       representation,
       families,
@@ -493,12 +508,13 @@ function native_recurrence(
       zero(L0),
       catalysts,
       use_cat,
+      methods,
     )
     try
       E, S, kick = floquet_recurrence(
         algorithm, L, N, slot, start_order, resume_state, checkpoints
       )
-      return NativeRecurrence(E, S, H, kick, channels, slot.formal_terminal)
+      return NativeRecurrence(E, S, H, kick, channels, slot.formal_terminal, slot.methods)
     catch error
       error isa CatalystRetryError || rethrow()
       m_cat = error.failed_order - 2

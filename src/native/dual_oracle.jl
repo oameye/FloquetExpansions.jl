@@ -33,6 +33,13 @@ function unpack_dual_images(
   return images
 end
 
+function dual_step_method(label::String, formal::Bool)
+  occursin("Prosen", label) && return :prosen_quadratic
+  occursin("Sylvester", label) && return :finite_sylvester
+  occursin("Jaynes-Cummings", label) && return :terminal_jaynes_cummings
+  return formal ? :terminal_gauge : :dual_oracle
+end
+
 function finish_dual_step(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   L0::AlgebraSuperoperator{T,R},
@@ -44,6 +51,7 @@ function finish_dual_step(
   defect::AlgebraSuperoperator{T,R},
   formal::Bool,
   label::String,
+  method::Symbol=dual_step_method(label, formal),
 ) where {T,R}
   n = length(representation.frame)
   E = formal ? residual + defect : residual + native_commutator(L0, S_lift)
@@ -62,6 +70,6 @@ function finish_dual_step(
     embed_submatrix(T, n, sub, sub_solution.dark_residual),
   )
   return NativeStaticStep(
-    E, S_lift, H_total, full_solution, formal, formal ? defect : zero(L0)
+    E, S_lift, H_total, full_solution, formal, formal ? defect : zero(L0), method
   )
 end
