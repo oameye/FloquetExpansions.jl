@@ -411,25 +411,7 @@ function solve_sylvester_on_subframe(
   m = length(sub)
   cand_H, cand_C, Y_mats = finite_sylvester_candidates(representation, family, sub)
   null = exact_nullspace(finite_sylvester_invariant_matrix(family, Y_mats))
-  images = Matrix{T}[]
-  for x in null
-    Mat = exact_zeros(T, m, m)
-    for k in eachindex(x)
-      iszero(x[k]) && continue
-      i, j, is_im = cand_C[k]
-      i == 0 && continue
-      if i == j
-        Mat[i, i] += T(x[k])
-      elseif !is_im
-        Mat[i, j] += T(x[k])
-        Mat[j, i] += T(x[k])
-      else
-        Mat[i, j] += im * T(x[k])
-        Mat[j, i] -= im * T(x[k])
-      end
-    end
-    push!(images, Mat)
-  end
+  images = unpack_dual_images(null, cand_C, m, T)
   target_sub = Matrix{T}(CV[sub, sub])
   known_sub = Matrix{T}(known[sub, sub])
   active_sub = Matrix{T}(active[sub, :])
@@ -456,26 +438,18 @@ function solve_sylvester_on_subframe(
   isnothing(S_M) &&
     throw(NativePositivityError("finite Sylvester solve failed to invert ad_L0 on defect"))
   S = matrix_to_superoperator(representation, family, S_M)
-  E = residual + native_commutator(L0, S)
-  native_matches(representation, native_kossakowski(representation, E), full_coefficient) ||
-    throw(ArgumentError("finite Sylvester static step failed Kossakowski reconstruction"))
-  H_total = native_hamiltonian(representation, E)
-  native_matches(
-    representation, E, native_gksl(representation, H_total, full_coefficient)
-  ) || throw(
-    ArgumentError(
-      "finite Sylvester static step failed Hamiltonian/Kossakowski reconstruction"
-    ),
-  )
-  full_solution = ExactStaticSolution(
-    sub_solution.coordinates,
-    embed_subcolumns(T, n, sub, sub_solution.newborn),
-    sub_solution.newborn_weights,
-    embed_subcolumns(T, n, sub, sub_solution.correction),
+  return finish_dual_step(
+    representation,
+    L0,
+    residual,
+    sub,
+    sub_solution,
     full_coefficient,
-    embed_submatrix(T, n, sub, sub_solution.dark_residual),
+    S,
+    zero(L0),
+    false,
+    "finite Sylvester static step",
   )
-  return NativeStaticStep(E, S, H_total, full_solution)
 end
 
 function native_static_step(
@@ -489,10 +463,7 @@ function native_static_step(
 ) where {T,R}
   n = length(representation.frame)
   CV = native_kossakowski(representation, residual)
-  small = Int[
-    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
-      any(!iszero(active[μ, j]) for j in axes(active, 2))
-  ]
+  small = dual_subframe_indices(CV, known, active)
   try
     return solve_sylvester_on_subframe(
       representation, family, L0, residual, CV, known, active, weights, small

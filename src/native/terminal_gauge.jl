@@ -704,25 +704,7 @@ function solve_terminal_on_frame(
   polys = exact_invariant_polys(ladder, Y_terms)
   null = exact_nullspace(poly_invariant_matrix(polys, R))
 
-  images = Matrix{T}[]
-  for x in null
-    M = exact_zeros(T, m, m)
-    for k in eachindex(x)
-      iszero(x[k]) && continue
-      i, j, is_im = cand_C[k]
-      i == 0 && continue
-      if i == j
-        M[i, i] += T(x[k])
-      elseif !is_im
-        M[i, j] += T(x[k])
-        M[j, i] += T(x[k])
-      else
-        M[i, j] += im * T(x[k])
-        M[j, i] -= im * T(x[k])
-      end
-    end
-    push!(images, M)
-  end
+  images = unpack_dual_images(null, cand_C, m, T)
 
   active_charges = sort!(
     unique(
@@ -781,28 +763,18 @@ function solve_terminal_on_frame(
   )
   certify_terminal_defect_nonresonance(ladder, defect, R)
 
-  E = residual + defect
-  H_total = native_hamiltonian(representation, E)
-  native_matches(representation, native_kossakowski(representation, E), full_coefficient) ||
-    throw(
-      ArgumentError(
-        "terminal static step failed to reconstruct its Kossakowski coefficient"
-      ),
-    )
-  native_matches(
-    representation, E, native_gksl(representation, H_total, full_coefficient)
-  ) || throw(
-    ArgumentError("terminal static step failed its Hamiltonian/Kossakowski reconstruction"),
-  )
-  full_solution = ExactStaticSolution(
-    sub_solution.coordinates,
-    embed_subcolumns(T, n, small, sub_solution.newborn),
-    sub_solution.newborn_weights,
-    embed_subcolumns(T, n, small, sub_solution.correction),
+  return finish_dual_step(
+    representation,
+    L0,
+    residual,
+    small,
+    sub_solution,
     full_coefficient,
-    embed_submatrix(T, n, small, sub_solution.dark_residual),
+    zero(L0),
+    defect,
+    true,
+    "terminal static step",
   )
-  return NativeStaticStep(E, zero(L0), H_total, full_solution, true, defect)
 end
 
 function native_terminal_static_step(
@@ -843,12 +815,8 @@ function native_terminal_static_step(
     rethrow()
   end
   certify_intra_sector_nonresonance(ladder)
-  n = length(representation.frame)
   CV = native_kossakowski(representation, residual)
-  small = Int[
-    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
-      any(!iszero(active[μ, j]) for j in axes(active, 2))
-  ]
+  small = dual_subframe_indices(CV, known, active)
   try
     return solve_terminal_on_frame(
       representation, ladder, L0, residual, CV, known, active, weights, small
@@ -885,15 +853,20 @@ function native_order_step(
     if use_catalyst &&
       error isa NativePositivityError &&
       representation isa AlgebraicLiouvilleRepresentation
-      sites = representation.algebra.sites
-      if !has_catalyst && order >= 6 && length(sites) == 1 && sites[1].kind == BOSON_SITE
-        throw(CatalystRetryError(order))
+      obstructed =
+        error.certificate isa FarkasCertificate ? error.certificate.obstructed : nothing
+      if !has_catalyst && order >= 6
+        anchored4 = try_active_anchored_step(
+          representation, L0, residual, known, active, weights, min(order - 1, 4)
+        )
+        isnothing(anchored4) || return anchored4
+        throw(CatalystRetryError(order, obstructed))
       end
       anchored = try_active_anchored_step(
         representation, L0, residual, known, active, weights, min(order - 1, 5)
       )
       isnothing(anchored) || return anchored
-      order >= 6 && throw(CatalystRetryError(order))
+      order >= 4 && throw(CatalystRetryError(order, obstructed))
     end
     return native_terminal_order_step(
       representation, L0, residual, known, active, weights, order, last_order, error

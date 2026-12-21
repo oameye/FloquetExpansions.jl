@@ -198,8 +198,8 @@ function floquet_expansion_impl(
     error isa NativePositivityError || rethrow()
     throw(
       ArgumentError(
-        "order $order of the GKSL normal form has no static gauge of polynomial degree " *
-        "at most $NATIVE_GAUGE_DEGREE; lower the requested order",
+        "order $order of the GKSL normal form could not be closed: $(error.message); " *
+        "lower the requested order",
       ),
     )
   end

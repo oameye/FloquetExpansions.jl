@@ -502,11 +502,16 @@ function native_recurrence(
     catch error
       error isa CatalystRetryError || rethrow()
       m_cat = error.failed_order - 2
+      while m_cat >= 2 && haskey(catalysts, m_cat)
+        m_cat -= 2
+      end
       if !isnothing(catalyst) &&
         m_cat >= 2 &&
         !haskey(catalysts, m_cat) &&
         representation isa AlgebraicLiouvilleRepresentation
-        S_cat = build_active_catalyst(representation, leading, catalyst)
+        S_cat = build_active_catalyst(
+          representation, L0, leading, catalyst, error.obstructed
+        )
         if !isnothing(S_cat)
           catalysts[m_cat] = S_cat
           if !isnothing(checkpoints) && haskey(checkpoints, m_cat)

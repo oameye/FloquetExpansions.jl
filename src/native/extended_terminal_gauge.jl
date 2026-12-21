@@ -436,25 +436,7 @@ function solve_thermal_on_frame(
   polys = thermal_invariant_polys(ladder, Y_terms)
   null = exact_nullspace(thermal_invariant_matrix(polys, R))
 
-  images = Matrix{T}[]
-  for x in null
-    M = exact_zeros(T, m, m)
-    for k in eachindex(x)
-      iszero(x[k]) && continue
-      i, j, is_im = cand_C[k]
-      i == 0 && continue
-      if i == j
-        M[i, i] += T(x[k])
-      elseif !is_im
-        M[i, j] += T(x[k])
-        M[j, i] += T(x[k])
-      else
-        M[i, j] += im * T(x[k])
-        M[j, i] -= im * T(x[k])
-      end
-    end
-    push!(images, M)
-  end
+  images = unpack_dual_images(null, cand_C, m, T)
 
   if allow_offdiag
     active_charges = sort!(
@@ -516,28 +498,18 @@ function solve_thermal_on_frame(
   )
   certify_thermal_inter_sector_numeric(ladder, nonzero_superoperator_charges(defect))
 
-  E = residual + defect
-  H_total = native_hamiltonian(representation, E)
-  native_matches(representation, native_kossakowski(representation, E), full_coefficient) ||
-    throw(
-      ArgumentError(
-        "terminal static step failed to reconstruct its Kossakowski coefficient"
-      ),
-    )
-  native_matches(
-    representation, E, native_gksl(representation, H_total, full_coefficient)
-  ) || throw(
-    ArgumentError("terminal static step failed its Hamiltonian/Kossakowski reconstruction"),
-  )
-  full_solution = ExactStaticSolution(
-    sub_solution.coordinates,
-    embed_subcolumns(T, n, small, sub_solution.newborn),
-    sub_solution.newborn_weights,
-    embed_subcolumns(T, n, small, sub_solution.correction),
+  return finish_dual_step(
+    representation,
+    L0,
+    residual,
+    small,
+    sub_solution,
     full_coefficient,
-    embed_submatrix(T, n, small, sub_solution.dark_residual),
+    zero(L0),
+    defect,
+    true,
+    "terminal static step",
   )
-  return NativeStaticStep(E, zero(L0), H_total, full_solution, true, defect)
 end
 
 function solve_thermal_terminal_step(
@@ -551,10 +523,7 @@ function solve_thermal_terminal_step(
   ladder = extract_thermal_ladder(representation, L0)
   n = length(representation.frame)
   CV = native_kossakowski(representation, residual)
-  small = Int[
-    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
-      any(!iszero(active[μ, j]) for j in axes(active, 2))
-  ]
+  small = dual_subframe_indices(CV, known, active)
   for allow_offdiag in (true, false)
     try
       return solve_thermal_on_frame(
@@ -958,25 +927,7 @@ function solve_multimode_on_frame(
   polys = multimode_invariant_polys(ladder, Y_terms)
   null = exact_nullspace(multipoly_invariant_matrix(polys, R))
 
-  images = Matrix{T}[]
-  for x in null
-    Mat = exact_zeros(T, m, m)
-    for k in eachindex(x)
-      iszero(x[k]) && continue
-      i, j, is_im = cand_C[k]
-      i == 0 && continue
-      if i == j
-        Mat[i, i] += T(x[k])
-      elseif !is_im
-        Mat[i, j] += T(x[k])
-        Mat[j, i] += T(x[k])
-      else
-        Mat[i, j] += im * T(x[k])
-        Mat[j, i] -= im * T(x[k])
-      end
-    end
-    push!(images, Mat)
-  end
+  images = unpack_dual_images(null, cand_C, m, T)
 
   if allow_offdiag
     active_charges = unique(
@@ -1038,28 +989,18 @@ function solve_multimode_on_frame(
   )
   certify_multimode_inter_sector(ladder, nonzero_multimode_charges(defect, M))
 
-  E = residual + defect
-  H_total = native_hamiltonian(representation, E)
-  native_matches(representation, native_kossakowski(representation, E), full_coefficient) ||
-    throw(
-      ArgumentError(
-        "terminal static step failed to reconstruct its Kossakowski coefficient"
-      ),
-    )
-  native_matches(
-    representation, E, native_gksl(representation, H_total, full_coefficient)
-  ) || throw(
-    ArgumentError("terminal static step failed its Hamiltonian/Kossakowski reconstruction"),
-  )
-  full_solution = ExactStaticSolution(
-    sub_solution.coordinates,
-    embed_subcolumns(T, n, small, sub_solution.newborn),
-    sub_solution.newborn_weights,
-    embed_subcolumns(T, n, small, sub_solution.correction),
+  return finish_dual_step(
+    representation,
+    L0,
+    residual,
+    small,
+    sub_solution,
     full_coefficient,
-    embed_submatrix(T, n, small, sub_solution.dark_residual),
+    zero(L0),
+    defect,
+    true,
+    "terminal static step",
   )
-  return NativeStaticStep(E, zero(L0), H_total, full_solution, true, defect)
 end
 
 function solve_multimode_terminal_step(
@@ -1073,10 +1014,7 @@ function solve_multimode_terminal_step(
   ladder = extract_multimode_ladder(representation, L0)
   n = length(representation.frame)
   CV = native_kossakowski(representation, residual)
-  small = Int[
-    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
-      any(!iszero(active[μ, j]) for j in axes(active, 2))
-  ]
+  small = dual_subframe_indices(CV, known, active)
   modes = iszero(ladder.χ) ? (true, false) : (false,)
   for (idx, allow_offdiag) in pairs(modes)
     try
@@ -1638,34 +1576,13 @@ function solve_dispersive_terminal_step(
   frame = representation.frame
   n = length(frame)
   CV = native_kossakowski(representation, residual)
-  small = Int[
-    μ for μ in 1:n if any(!iszero(CV[μ, ν]) || !iszero(known[μ, ν]) for ν in 1:n) ||
-      any(!iszero(active[μ, j]) for j in axes(active, 2))
-  ]
+  small = dual_subframe_indices(CV, known, active)
   m = length(small)
   cand_H, cand_C, Y_terms = dispersive_terminal_candidates(representation, small, ladder)
   polys = dispersive_sector_polys(ladder, Y_terms, algebra)
   null = exact_nullspace(dispersive_invariant_matrix(polys, R))
 
-  images = Matrix{T}[]
-  for x in null
-    Mat = exact_zeros(T, m, m)
-    for k in eachindex(x)
-      iszero(x[k]) && continue
-      i, j, is_im = cand_C[k]
-      i == 0 && continue
-      if i == j
-        Mat[i, i] += T(x[k])
-      elseif !is_im
-        Mat[i, j] += T(x[k])
-        Mat[j, i] += T(x[k])
-      else
-        Mat[i, j] += im * T(x[k])
-        Mat[j, i] -= im * T(x[k])
-      end
-    end
-    push!(images, Mat)
-  end
+  images = unpack_dual_images(null, cand_C, m, T)
 
   target_sub = Matrix{T}(CV[small, small])
   known_sub = Matrix{T}(known[small, small])
@@ -1704,26 +1621,16 @@ function solve_dispersive_terminal_step(
     ),
   )
 
-  E = residual + defect
-  H_total = native_hamiltonian(representation, E)
-  native_matches(representation, native_kossakowski(representation, E), full_coefficient) ||
-    throw(
-      ArgumentError(
-        "terminal static step failed to reconstruct its Kossakowski coefficient"
-      ),
-    )
-  native_matches(
-    representation, E, native_gksl(representation, H_total, full_coefficient)
-  ) || throw(
-    ArgumentError("terminal static step failed its Hamiltonian/Kossakowski reconstruction"),
-  )
-  full_solution = ExactStaticSolution(
-    sub_solution.coordinates,
-    embed_subcolumns(T, n, small, sub_solution.newborn),
-    sub_solution.newborn_weights,
-    embed_subcolumns(T, n, small, sub_solution.correction),
+  return finish_dual_step(
+    representation,
+    L0,
+    residual,
+    small,
+    sub_solution,
     full_coefficient,
-    embed_submatrix(T, n, small, sub_solution.dark_residual),
+    zero(L0),
+    defect,
+    true,
+    "terminal static step",
   )
-  return NativeStaticStep(E, zero(L0), H_total, full_solution, true, defect)
 end

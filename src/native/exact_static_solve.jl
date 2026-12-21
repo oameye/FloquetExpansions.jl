@@ -1,6 +1,15 @@
-struct NativePositivityError <: Exception
-  message::String
+struct FarkasCertificate{T}
+  witness::Matrix{T}
+  obstructed::Matrix{T}
+  stage::Symbol
 end
+
+struct NativePositivityError{C} <: Exception
+  message::String
+  certificate::C
+end
+
+NativePositivityError(message::String) = NativePositivityError{Nothing}(message, nothing)
 
 Base.showerror(io::IO, error::NativePositivityError) = print(io, error.message)
 
@@ -595,11 +604,130 @@ function exact_coordinate_columns(
   return result
 end
 
+function exact_negative_pivot_witness(block::Matrix{T}, ::Type{R}) where {T,R}
+  m = size(block, 1)
+  work = Matrix{T}(block)
+  exact_is_hermitian(work) || return nothing
+  cols = Vector{T}[]
+  pivots = Int[]
+  for _ in 1:m
+    pivot = 0
+    neg_idx = 0
+    for i in 1:m
+      d = real(work[i, i])
+      if d < 0
+        neg_idx = i
+        break
+      end
+      pivot == 0 && d > 0 && (pivot = i)
+    end
+    if neg_idx != 0
+      w = exact_zeros(T, m)
+      w[neg_idx] = one(T)
+      for k in length(cols):-1:1
+        c = cols[k]
+        p_idx = pivots[k]
+        dot_val = zero(T)
+        for i in 1:m
+          (i == p_idx || iszero(w[i]) || iszero(c[i])) && continue
+          dot_val += conj(c[i]) * w[i]
+        end
+        w[p_idx] = -dot_val
+      end
+      return w
+    end
+    pivot == 0 && return nothing
+    weight = R(real(work[pivot, pivot]))
+    column = T[work[i, pivot] / weight for i in 1:m]
+    push!(cols, column)
+    push!(pivots, pivot)
+    exact_rank_one_downdate!(work, column, weight)
+  end
+  return nothing
+end
+
+function exact_rank1_farkas(v::Vector{T}, stage::Symbol) where {T}
+  n = length(v)
+  W = exact_zeros(T, n, n)
+  for j in 1:n
+    vj = conj(v[j])
+    iszero(vj) && continue
+    for i in 1:n
+      iszero(v[i]) || (W[i, j] = v[i] * vj)
+    end
+  end
+  obs = exact_zeros(T, n, 1)
+  obs[:, 1] = v
+  return FarkasCertificate{T}(W, obs, stage)
+end
+
+function exact_common_kernel_subspace(
+  current::Matrix{T}, free::Vector{Matrix{T}}, ::Type{R}
+) where {T,R}
+  n = size(current, 1)
+  isempty(free) && return exact_zeros(T, n, 0)
+  supp = exact_support_indices(current, free)
+  length(supp) <= 1 && return exact_zeros(T, n, 0)
+  m = length(supp)
+  stacked = exact_zeros(T, length(free) * m, m)
+  for (k, Fk) in pairs(free)
+    r0 = (k - 1) * m
+    for b in 1:m, a in 1:m
+      v = Fk[supp[a], supp[b]]
+      iszero(v) || (stacked[r0 + a, b] = v)
+    end
+  end
+  null_k = exact_nullspace(stacked)
+  isempty(null_k) && return exact_zeros(T, n, 0)
+  K_sub = exact_columns(T, m, null_k)
+  P_sub = Matrix{T}(current[supp, supp])
+  B_K = exact_mul(Matrix(K_sub'), exact_mul(P_sub, K_sub))
+  if !exact_is_psd(B_K, R)
+    w = exact_negative_pivot_witness(B_K, R)
+    if !isnothing(w)
+      v_sub = exact_mul(K_sub, w)
+      v_full = exact_zeros(T, n)
+      for (idx, pos) in pairs(supp)
+        v_full[pos] = v_sub[idx]
+      end
+      throw(
+        NativePositivityError(
+          "no PSD lift exists in this static gauge family",
+          exact_rank1_farkas(v_full, :common_kernel),
+        ),
+      )
+    end
+    throw(NativePositivityError("no PSD lift exists in this static gauge family"))
+  end
+  nk = exact_nullspace(B_K)
+  isempty(nk) && return exact_zeros(T, n, 0)
+  U_sub = exact_mul(K_sub, exact_columns(T, size(K_sub, 2), nk))
+  U_full = exact_zeros(T, n, size(U_sub, 2))
+  for j in axes(U_sub, 2), (idx, pos) in pairs(supp)
+    U_full[pos, j] = U_sub[idx, j]
+  end
+  return U_full
+end
+
 function exact_facial_kernel(current::Matrix{T}, fixed::Vector{Int}, ::Type{R}) where {T,R}
   isempty(fixed) && return exact_zeros(T, 0, 0)
   block = current[fixed, fixed]
-  exact_is_psd(block, R) ||
+  if !exact_is_psd(block, R)
+    w = exact_negative_pivot_witness(block, R)
+    if !isnothing(w)
+      v_full = exact_zeros(T, size(current, 1))
+      for (idx, pos) in pairs(fixed)
+        v_full[pos] = w[idx]
+      end
+      throw(
+        NativePositivityError(
+          "no PSD lift exists in this static gauge family",
+          exact_rank1_farkas(v_full, :fixed_block),
+        ),
+      )
+    end
     throw(NativePositivityError("no PSD lift exists in this static gauge family"))
+  end
   return exact_columns(T, length(fixed), exact_nullspace(block))
 end
 
@@ -631,8 +759,16 @@ function exact_zero_singletons(
     if iszero(current[i, i])
       push!(zeros_idx, i)
     else
-      exact_is_psd(current[i:i, i:i], R) ||
-        throw(NativePositivityError("no PSD lift exists in this static gauge family"))
+      if !exact_is_psd(current[i:i, i:i], R)
+        e_i = exact_zeros(T, n)
+        e_i[i] = one(T)
+        throw(
+          NativePositivityError(
+            "no PSD lift exists in this static gauge family",
+            exact_rank1_farkas(e_i, :zero_singleton),
+          ),
+        )
+      end
     end
   end
   return zeros_idx
@@ -653,7 +789,26 @@ function exact_facial_constraints(
       fixed = exact_fixed_block(free, n)
       N = exact_facial_kernel(current, fixed, R)
     end
-    size(N, 2) == 0 && break
+    if size(N, 2) == 0
+      U = exact_common_kernel_subspace(current, free, R)
+      size(U, 2) == 0 && break
+      height = 2 * n * size(U, 2)
+      rows = exact_zeros(R, height, length(free))
+      for (j, Fk) in pairs(free)
+        rows[:, j] = exact_complex_coordinates(exact_mul(Fk, U), R)
+      end
+      rhs = -exact_complex_coordinates(exact_mul(current, U), R)
+      solved = exact_rref_solve(rows, rhs)
+      isnothing(solved) &&
+        throw(NativePositivityError("no PSD lift exists in this static gauge family"))
+      y, reduced = solved
+      x0 += exact_mul(Z, y)
+      current += exact_combination(free, y, n)
+      size(reduced, 2) == size(Z, 2) && break
+      Z = exact_mul(Z, reduced)
+      free = exact_free_directions(free, reduced, n)
+      continue
+    end
     height = 2 * n * size(N, 2)
     rows = exact_coordinate_columns(free, fixed, N, R, height)
     rhs = -exact_complex_coordinates(exact_mul(current[:, fixed], N), R)
@@ -948,9 +1103,11 @@ function exact_numeric_psd_search(
   ::Vector{Float64},
   ::Matrix{Float64},
   ::Matrix{Float64},
+  ::Vector{Int},
+  ::Int,
   ::Type{R},
 ) where {T,R}
-  return nothing
+  return nothing, nothing
 end
 
 function float_hermitian(M::Matrix{T}) where {T}
@@ -1048,8 +1205,41 @@ function has_farkas_certificate(
   yv = float_hermitian_vec(Y)
   y_perp = size(Q, 2) == 0 ? yv : yv - Q * (Q' * yv)
   Yp = float_unvec_hermitian(y_perp, m)
-  LinearAlgebra.eigmin(LinearAlgebra.Hermitian(Yp)) > 1.0e-11 || return false
-  return float_trace_product(Yp, Pf) < -1.0e-11
+  ev = LinearAlgebra.eigen(LinearAlgebra.Hermitian(Yp))
+  ev.values[1] > -1.0e-10 || return false
+  ev.values[end] > 1.0e-10 || return false
+  return float_trace_product(Yp, Pf) < -1.0e-10
+end
+
+function extract_farkas_obstructed(
+  Y::Matrix{ComplexF64},
+  Q::Matrix{Float64},
+  V_embed::Matrix{T},
+  support::Vector{Int},
+  n::Int,
+  ::Type{T},
+  ::Type{R},
+) where {T,R<:Rational}
+  m_cur = size(Y, 1)
+  yv = float_hermitian_vec(Y)
+  y_perp = size(Q, 2) == 0 ? yv : yv - Q * (Q' * yv)
+  Yp = float_unvec_hermitian(y_perp, m_cur)
+  ev = LinearAlgebra.eigen(LinearAlgebra.Hermitian(Yp))
+  top = ev.values[end]
+  top <= 1.0e-10 && return nothing
+  pos_idx = Int[i for i in eachindex(ev.values) if ev.values[i] > 1.0e-4 * top]
+  isempty(pos_idx) && return nothing
+  U_rref = Matrix(transpose(float_rref_rows(Matrix(transpose(ev.vectors[:, pos_idx])))))
+  U_rat = rationalize_complex_matrix(U_rref, 1.0e-4, T, R)
+  isnothing(U_rat) && return nothing
+  U_sub = exact_mul(V_embed, U_rat)
+  k = size(U_sub, 2)
+  obs = exact_zeros(T, n, k)
+  for col in 1:k, (idx, pos) in pairs(support)
+    obs[pos, col] = U_sub[idx, col]
+  end
+  W = exact_mul(obs, Matrix(obs'))
+  return FarkasCertificate{T}(W, obs, :dual_farkas)
 end
 
 function exact_round_and_certify(
@@ -1421,6 +1611,56 @@ function exact_ray_pullback(
   return R[hi * uk for uk in u]
 end
 
+function spectral_gap_candidates(vals::Vector{Float64}, μ::Float64)
+  m = length(vals)
+  m <= 1 && return Int[]
+  candidates = Int[]
+  thresh = max(1.0e-4, 100.0 * μ)
+  k_th = count(<=(thresh), vals)
+  (1 <= k_th < m) && push!(candidates, k_th)
+  top = max(1.0, abs(vals[end]))
+  gaps = Tuple{Float64,Int}[]
+  for k in 1:(m - 1)
+    vals[k] <= 1.0e-2 * top || continue
+    ratio = vals[k + 1] / max(abs(vals[k]), 1.0e-15)
+    ratio > 5.0 && push!(gaps, (ratio, k))
+  end
+  sort!(gaps; by=first, rev=true)
+  for (_, k) in gaps
+    k in candidates || push!(candidates, k)
+    length(candidates) >= 4 && break
+  end
+  return candidates
+end
+
+function exact_snap_minimal_face(
+  Pb::Matrix{T}, Fa::Vector{Matrix{T}}, cand::Vector{R}, ::Type{R}
+) where {T,R<:Rational}
+  m = size(Pb, 1)
+  m <= 1 && return cand
+  M = Pb + exact_combination(Fa, cand, m)
+  ev = LinearAlgebra.eigen(LinearAlgebra.Hermitian(float_hermitian(M)))
+  top = max(1.0, abs(ev.values[end]))
+  small = Int[i for i in eachindex(ev.values) if ev.values[i] <= 1.0e-5 * top]
+  (isempty(small) || length(small) >= m) && return cand
+  U_rref = Matrix(transpose(float_rref_rows(Matrix(transpose(ev.vectors[:, small])))))
+  for tol in (1.0e-3, 1.0e-5, 1.0e-8)
+    U_snap = rationalize_complex_matrix(U_rref, tol, T, R)
+    isnothing(U_snap) && continue
+    k = size(U_snap, 2)
+    rows = exact_zeros(R, 2 * m * k, length(Fa))
+    for (j, Fk) in pairs(Fa)
+      rows[:, j] = exact_complex_coordinates(exact_mul(Fk, U_snap), R)
+    end
+    rhs = -exact_complex_coordinates(exact_mul(Pb, U_snap), R)
+    solved = exact_rref_solve(rows, rhs)
+    isnothing(solved) && continue
+    y_snap, _ = solved
+    exact_is_psd(Pb + exact_combination(Fa, y_snap, m), R) && return y_snap
+  end
+  return cand
+end
+
 function exact_numeric_psd_search(
   Pb::Matrix{T},
   Fa::Vector{Matrix{T}},
@@ -1428,13 +1668,16 @@ function exact_numeric_psd_search(
   x0_f::Vector{Float64},
   Za_f::Matrix{Float64},
   Γ0_f::Matrix{Float64},
+  support::Vector{Int},
+  n_full::Int,
   ::Type{R},
 ) where {T,R<:Rational}
   m0 = size(Pb, 1)
   d0 = length(Fa)
-  d0 == 0 && return nothing
+  d0 == 0 && return nothing, nothing
   u_off = exact_zeros(R, d0)
   Z_cur = Matrix{R}(LinearAlgebra.I, d0, d0)
+  V_embed = Matrix{T}(LinearAlgebra.I, m0, m0)
   Pb_cur = copy(Pb)
   Fa_cur = copy(Fa)
   G_cur = copy(metric_sub)
@@ -1447,11 +1690,19 @@ function exact_numeric_psd_search(
     Pf = Pf_raw ./ p_scale
     all_Ff = Matrix{ComplexF64}[float_hermitian(Fk) for Fk in Fa_cur]
     basis, basis_norms, Q = float_normalized_basis(all_Ff)
-    isempty(basis) && return nothing
+    isempty(basis) && return nothing, nothing
     Ff = Matrix{ComplexF64}[all_Ff[idx] ./ nrm for (idx, nrm) in zip(basis, basis_norms)]
     scales = Float64[p_scale / nrm for nrm in basis_norms]
     status, u_n, s, M, μ = barrier_phase1(Pf, Ff, Q)
-    status === :infeasible && return nothing
+    if status === :infeasible
+      F_ch = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M); check=false)
+      cert = if LinearAlgebra.issuccess(F_ch)
+        extract_farkas_obstructed(μ * inv(F_ch), Q, V_embed, support, n_full, T, R)
+      else
+        nothing
+      end
+      return nothing, cert
+    end
     if status === :feasible
       Gf_raw = float_hermitian(G_cur)
       Gf = Gf_raw ./ max(1.0, LinearAlgebra.norm(Gf_raw))
@@ -1471,30 +1722,33 @@ function exact_numeric_psd_search(
         cand = exact_round_and_certify(Pb_cur, Fa_cur, basis, u_n .* scales, R)
       end
       if !isnothing(cand)
-        full_u = u_off + exact_mul(Z_cur, cand)
-        return exact_ray_pullback(Pb, Fa, full_u, R)
+        snapped = exact_snap_minimal_face(Pb_cur, Fa_cur, cand, R)
+        full_u = u_off + exact_mul(Z_cur, snapped)
+        return exact_ray_pullback(Pb, Fa, full_u, R), nothing
       end
     end
     cand = exact_round_and_certify(Pb_cur, Fa_cur, basis, u_n .* scales, R)
     if !isnothing(cand)
       full_u = u_off + exact_mul(Z_cur, cand)
-      return exact_ray_pullback(Pb, Fa, full_u, R)
+      return exact_ray_pullback(Pb, Fa, full_u, R), nothing
     end
     ev = LinearAlgebra.eigen(LinearAlgebra.Hermitian(M))
-    thresh = max(1.0e-4, 100.0 * μ)
-    small_idx = Int[i for i in eachindex(ev.values) if ev.values[i] <= thresh]
-    (isempty(small_idx) || length(small_idx) >= m_cur) && return nothing
-    U_rref = Matrix(transpose(float_rref_rows(Matrix(transpose(ev.vectors[:, small_idx])))))
     Uhat = nothing
-    for tol in (1.0e-3, 1.0e-5, 1.0e-8)
-      trial = rationalize_complex_matrix(U_rref, tol, T, R)
-      isnothing(trial) && continue
-      if exact_certify_exposing_subspace(Pb_cur, Fa_cur, trial, M, μ, R)
-        Uhat = trial
-        break
+    for k_cand in spectral_gap_candidates(ev.values, μ)
+      U_rref = Matrix(
+        transpose(float_rref_rows(Matrix(transpose(ev.vectors[:, 1:k_cand]))))
+      )
+      for tol in (1.0e-3, 1.0e-5, 1.0e-8)
+        trial = rationalize_complex_matrix(U_rref, tol, T, R)
+        isnothing(trial) && continue
+        if exact_certify_exposing_subspace(Pb_cur, Fa_cur, trial, M, μ, R)
+          Uhat = trial
+          break
+        end
       end
+      isnothing(Uhat) || break
     end
-    isnothing(Uhat) && return nothing
+    isnothing(Uhat) && return nothing, nothing
     k_exp = size(Uhat, 2)
     rows = exact_zeros(R, 2 * m_cur * k_exp, d_cur)
     for (j, Fk) in pairs(Fa_cur)
@@ -1502,15 +1756,16 @@ function exact_numeric_psd_search(
     end
     rhs = -exact_complex_coordinates(exact_mul(Pb_cur, Uhat), R)
     solved = exact_rref_solve(rows, rhs)
-    isnothing(solved) && return nothing
+    isnothing(solved) && return nothing, nothing
     y, reduced = solved
     u_off = u_off + exact_mul(Z_cur, y)
     Z_cur = exact_mul(Z_cur, reduced)
-    exact_is_psd(Pb + exact_combination(Fa, u_off, m0), R) && return u_off
-    size(Z_cur, 2) == 0 && return nothing
+    exact_is_psd(Pb + exact_combination(Fa, u_off, m0), R) && return u_off, nothing
+    size(Z_cur, 2) == 0 && return nothing, nothing
     V_basis = exact_nullspace(Matrix(Uhat'))
-    isempty(V_basis) && return nothing
+    isempty(V_basis) && return nothing, nothing
     V = exact_columns(T, m_cur, V_basis)
+    V_embed = exact_mul(V_embed, V)
     Vd = Matrix(V')
     P_next = Pb_cur + exact_combination(Fa_cur, y, m_cur)
     Pb_cur = exact_mul(Vd, P_next, V)
@@ -1518,7 +1773,7 @@ function exact_numeric_psd_search(
     Fa_next = exact_free_directions(Fa_cur, reduced, m_cur)
     Fa_cur = Matrix{T}[exact_mul(Vd, Fk, V) for Fk in Fa_next]
   end
-  return nothing
+  return nothing, nothing
 end
 
 function exact_reproject_kernel(
@@ -1543,35 +1798,39 @@ function exact_psd_search(
   gauge_metric::Matrix{R},
   ::Type{R},
 ) where {T,R}
-  size(Z, 2) == 0 && return nothing
+  size(Z, 2) == 0 && return nothing, nothing
   n = size(P0, 1)
   Pbase = P0 + exact_combination(J, x0, n)
   F = exact_free_directions(J, Z, n)
   support = exact_support_indices(Pbase, F)
-  isempty(support) && return x0
+  isempty(support) && return x0, nothing
   Pb = Matrix{T}(Pbase[support, support])
   Fb = Matrix{T}[Matrix{T}(Fk[support, support]) for Fk in F]
   nz = Int[k for k in eachindex(Fb) if !iszero(Fb[k])]
-  isempty(nz) && return nothing
+  isempty(nz) && return nothing, nothing
   zero_cols = Int[k for k in eachindex(Fb) if iszero(Fb[k])]
   Fa = Fb[nz]
   Za = Z[:, nz]
   Z_zero = Z[:, zero_cols]
+  cert = nothing
   if R <: Rational
     metric_sub = Matrix{T}(metric[support, support])
     x0_f = Float64[Float64(v) for v in x0]
     Za_f = Float64[Float64(v) for v in Za]
     Γ0_f = Float64[Float64(v) for v in gauge_metric]
-    searched = exact_numeric_psd_search(Pb, Fa, metric_sub, x0_f, Za_f, Γ0_f, R)
+    searched, cert = exact_numeric_psd_search(
+      Pb, Fa, metric_sub, x0_f, Za_f, Γ0_f, support, n, R
+    )
     if !isnothing(searched)
-      return exact_reproject_kernel(x0 + exact_mul(Za, searched), Z_zero, gauge_metric)
+      return exact_reproject_kernel(x0 + exact_mul(Za, searched), Z_zero, gauge_metric),
+      nothing
     end
   end
   lifted = exact_algebraic_psd_lift(Pb, Fa, R)
   if !isnothing(lifted)
-    return exact_reproject_kernel(x0 + exact_mul(Za, lifted), Z_zero, gauge_metric)
+    return exact_reproject_kernel(x0 + exact_mul(Za, lifted), Z_zero, gauge_metric), nothing
   end
-  return nothing
+  return nothing, cert
 end
 
 function exact_select_coordinates(
@@ -1585,14 +1844,36 @@ function exact_select_coordinates(
   coordinates = exact_affine_section(P0, J, x0, Z, metric, gauge_metric, R)
   ok, sign_error = exact_try_psd(P0 + exact_combination(J, coordinates, n), R)
   ok && return coordinates
-  rx0, rZ = exact_row_cancellation(P0, J, copy(x0), copy(Z), R)
-  cancelled = exact_affine_section(P0, J, rx0, rZ, metric, gauge_metric, R)
-  ok, sign_error2 = exact_try_psd(P0 + exact_combination(J, cancelled, n), R)
-  ok && return cancelled
-  isnothing(sign_error) && (sign_error = sign_error2)
-  searched = exact_psd_search(P0, J, coordinates, Z, metric, gauge_metric, R)
+  cancelled = coordinates
+  try
+    rx0, rZ = exact_row_cancellation(P0, J, copy(x0), copy(Z), R)
+    cancelled = exact_affine_section(P0, J, rx0, rZ, metric, gauge_metric, R)
+    ok, sign_error2 = exact_try_psd(P0 + exact_combination(J, cancelled, n), R)
+    ok && return cancelled
+    isnothing(sign_error) && (sign_error = sign_error2)
+  catch error
+    error isa NativePositivityError || rethrow()
+  end
+  searched, cert = exact_psd_search(P0, J, coordinates, Z, metric, gauge_metric, R)
   isnothing(searched) || return searched
   isnothing(sign_error) || throw(sign_error)
+  if isnothing(cert)
+    P_end = P0 + exact_combination(J, cancelled, n)
+    w = exact_negative_pivot_witness(P_end, R)
+    if !isnothing(w) && (
+      size(Z, 2) == 0 || all(
+        iszero(
+          exact_trace_product(
+            exact_nonzeros(exact_mul(reshape(w, :, 1), Matrix(reshape(w, :, 1)'))), Fk
+          ),
+        ) for Fk in J
+      )
+    )
+      cert = exact_rank1_farkas(w, :facial_farkas)
+    end
+  end
+  isnothing(cert) ||
+    throw(NativePositivityError("no PSD lift exists in this static gauge family", cert))
   return cancelled
 end
 

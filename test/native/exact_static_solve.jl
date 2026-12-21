@@ -238,4 +238,75 @@ end
     Matrix{PS}(I, 1, 1),
   )
   @test FE.exact_is_psd(sym_scaled.dark_residual, PS)
+
+  U_rot = Q[1 1 0; 1 -1 0; 0 0 1]
+  P_rot_diag = Q[0 0 1; 0 2 0; 1 0 3]
+  J_rot_diag = [Q[0 0 1; 0 0 0; 1 0 0], Q[0 0 0; 0 1 0; 0 0 1]]
+  P_rot = U_rot * P_rot_diag * U_rot'
+  J_rot = [U_rot * M * U_rot' for M in J_rot_diag]
+  rot_sol = FE.native_exact_static_solve(
+    P_rot,
+    FE.exact_zeros(Q, 3, 3),
+    FE.exact_zeros(Q, 3, 0),
+    R[],
+    J_rot,
+    Matrix{Q}(I, 3, 3),
+    Matrix{R}(I, 2, 2),
+  )
+  @test FE.exact_is_psd(rot_sol.dark_residual, R)
+  @test rot_sol.coordinates[1] == -1 // 1
+
+  P_inf = Q[-1 0 0; 0 2 0; 0 0 1]
+  J_inf = [Q[0 1 0; 1 0 0; 0 0 1]]
+  err_inf = try
+    FE.native_exact_static_solve(
+      P_inf,
+      FE.exact_zeros(Q, 3, 3),
+      FE.exact_zeros(Q, 3, 0),
+      R[],
+      J_inf,
+      Matrix{Q}(I, 3, 3),
+      Matrix{R}(I, 1, 1),
+    )
+    nothing
+  catch err
+    err
+  end
+  @test err_inf isa FE.NativePositivityError
+  @test err_inf.certificate isa FE.FarkasCertificate
+  @test size(err_inf.certificate.obstructed, 1) == 3
+  @test FE.exact_trace_product(FE.exact_nonzeros(err_inf.certificate.witness), P_inf) < 0
+  @test FE.exact_trace_product(FE.exact_nonzeros(err_inf.certificate.witness), J_inf[1]) ==
+    0
+
+  P_dual_inf = Q[-1 0; 0 -1]
+  J_dual_inf = [Q[1 0; 0 -1]]
+  err_dual_inf = try
+    FE.native_exact_static_solve(
+      P_dual_inf,
+      FE.exact_zeros(Q, 2, 2),
+      FE.exact_zeros(Q, 2, 0),
+      R[],
+      J_dual_inf,
+      Matrix{Q}(I, 2, 2),
+      Matrix{R}(I, 1, 1),
+    )
+    nothing
+  catch err
+    err
+  end
+  @test err_dual_inf isa FE.NativePositivityError
+  @test err_dual_inf.certificate isa FE.FarkasCertificate
+  @test err_dual_inf.certificate.stage == :dual_farkas
+  @test FE.exact_trace_product(
+    FE.exact_nonzeros(err_dual_inf.certificate.witness), P_dual_inf
+  ) < 0
+  @test FE.exact_trace_product(
+    FE.exact_nonzeros(err_dual_inf.certificate.witness), J_dual_inf[1]
+  ) == 0
+
+  P_snap = Q[1 1; 1 2]
+  F_snap = [Q[0 0; 0 1]]
+  snapped = FE.exact_snap_minimal_face(P_snap, F_snap, R[-1 // 1 + 1 // 10_000_000], R)
+  @test snapped == R[-1 // 1]
 end
