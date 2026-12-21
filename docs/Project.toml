@@ -17,8 +17,6 @@ Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
 [sources]
 FloquetExpansions = {path = ".."}
-QuantumCumulants = {rev = "master", url = "https://github.com/qojulia/QuantumCumulants.jl"}
-SecondQuantizedAlgebra = {rev = "main", url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl"}
 
 [compat]
 BenchmarkTools = "1"
@@ -28,4 +26,4 @@ DocumenterInterLinks = "1"
 DocumenterLandingPage = "0.2"
 ModelingToolkitBase = "1"
 OrdinaryDiffEq = "7"
-QuantumCumulants = "0.7"
+QuantumCumulants = "0.8"
