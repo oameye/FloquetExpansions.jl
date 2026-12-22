@@ -18,15 +18,15 @@ When an order ``n`` encounters a certified `NativePositivityError`, `native_recu
 
 ## Exact algebraic dual engines
 
-- **Lazy polynomial families:** `LazyPolynomialGaugeFamilies` builds degree 2 and 3 gauge bases only on demand, avoiding eager combinatorial blowup on multi-mode and hybrid algebras.
-- **Finite Sylvester engine (`src/native/finite_sylvester.jl`):** For arbitrary pure `LEVEL_SITE` algebras with Hilbert dimension ``d \ge 3``, computes an exact Frobenius rational canonical form of ``\mathcal L_0`` and solves ``\operatorname{ad}_{\mathcal L_0}(S) = \Delta`` via Bezout polynomial identities, handling defective Jordan blocks and multi-steady-state subspaces exactly.
-- **Prosen third-quantization engine (`src/native/prosen_quadratic.jl`):** For quadratic `BOSON_SITE` and `PHASE_SITE` Liouvillians, solves ``\operatorname{ad}_{\mathcal L_0}(S) = \Delta`` exactly over ``\mathbb{Q}(i)`` (with ``c_1' = -i(p_L - p_R), c_2' = x_L - x_R, c_1 = x_L, c_2 = i p_R`` for phase space, avoiding ``\sqrt{2}`` extensions), cached once per recurrence in `GKSLSlot`.
+- **Symmetry-pruned lazy polynomial families:** `LazyPolynomialGaugeFamilies` infers the exact slot-invariant abelian symmetry group ``U(1)^c \times \mathbb{Z}_2^k`` (filtering directions without loss of feasibility by PSD cone convexity) and builds degree 2 and 3 gauge bases incrementally on demand.
+- **Finite Sylvester engine (`src/native/finite_sylvester.jl`):** For arbitrary pure `LEVEL_SITE` algebras with Hilbert dimension ``d \ge 3``, block-decomposes ``\mathcal L_0``, computes its exact Frobenius rational canonical form, and solves ``\operatorname{ad}_{\mathcal L_0}(S) = \Delta`` via Bezout polynomial identities with exact ``h``-metric adjoints, handling defective Jordan blocks and multi-steady-state subspaces.
+- **Prosen third-quantization engine (`src/native/prosen_quadratic.jl`):** For quadratic `BOSON_SITE` and `PHASE_SITE` Liouvillians, solves ``\operatorname{ad}_{\mathcal L_0}(S) = \Delta`` exactly over ``\mathbb{Q}(i)`` via bidegree blocks when the Lyapunov shift exists and via a shift-free total-degree graded block otherwise (covering balanced thermal baths and Hermitian jumps), cached once per recurrence in `GKSLSlot`.
 
 ## Simplicial symbolic cones and tiered exact positivity
 
 `GKSLNormalForm` accepts an optional keyword `assumptions=()` of linear homogeneous strict positivity forms (for example `assumptions=(κ - γ,)`), keeping the root export surface unchanged. `build_simplicial_cone` validates linear independence and reparameterizes the simplicial subcone onto the positive orthant with exact rational matrices, reporting the defining positive linear forms in `positivity_conditions`.
 
-`definite_sign` certifies polynomial signs over the positive orthant through a tiered exact cascade: sign-consistent coefficients, deterministic positive sample refutation, exact univariate Sturm theorem on ``(0, \infty)``, exact quadratic positive-definiteness and Polya multipliers, and irreducible factorization via `Nemo.factor`.
+`definite_sign` certifies polynomial signs over the positive orthant through a tiered exact cascade: sign-consistent coefficients, exact rational positive-orthant sample refutation, exact univariate Sturm theorem on ``(0, \infty)``, exact quadratic positive-definiteness (homogeneous and inhomogeneous), Polya multipliers, homogeneous-slice positivity, and tight-ring irreducible factorization via `Nemo.factor`. Symbolic linear algebra dispatches constant matrices directly to FLINT and parameterized matrices to tight-ring Markowitz-pivoted fraction-free Bareiss elimination over `ZZMPolyRing`.
 
 ## Considered options
 

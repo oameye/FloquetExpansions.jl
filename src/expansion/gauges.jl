@@ -126,8 +126,6 @@ continuity.
 
 - Supported subsystems are bosonic modes, position and momentum, `NLevelSpace` and `PauliSpace`
   levels, and spins of any size. Bosonic modes are not truncated.
-- Operators on one Hilbert space must share one name; `Position(h, :x)` and `Momentum(h, :p)`
-  together throw an `ArgumentError`.
 - Every coefficient must be exact: a floating-point coefficient throws an `ArgumentError`, so
   write `4 // 5` rather than `0.8`. A symbolic coefficient must be a polynomial with integer
   powers of its parameters.

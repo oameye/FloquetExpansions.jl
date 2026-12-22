@@ -43,6 +43,29 @@ end
   maj = FE.exact_scalar_majorant(p1 - 2 * p2)
   @test FE.exact_sign(maj) == 1
   @test maj == p1 + 2 * p2
+
+  @test_throws DivideError FE.ParameterScalar(0) / FE.ParameterScalar(0)
+  @test FE.exact_sign(p1^2 - p1 * p2 + p2^2 + p1 + p2) == 1
+  @test FE.exact_sign((1 // 10^15) * (p1^2 - p1 * p2 + p2^2)) == 1
+  @test FE.exact_sign(p1^2 - p1 * p2 + p2^2 + p1^3 + p2^3) == 1
+end
+
+@testset "Symbolic 3-level FiniteSylvester order 4 via tight-ring Bareiss" begin
+  lv3 = NLevelSpace(:sym3, 3)
+  t3(i, j) = Transition(lv3, :t, i, j)
+  H3 =
+    Δ * (t3(1, 1) - t3(3, 3)) + F * (t3(1, 2) + t3(2, 1) + t3(2, 3) + t3(3, 2)) * cos(ω * t)
+  L3 = hamiltonian_action(H3) + κ * dissipator(t3(1, 1) - t3(2, 2))
+  sym3 = floquet_expansion(L3, ω, t, GKSLNormalForm(), 4)
+  point3 = Dict(Δ => 1 // 2, F => 1 // 3, κ => 1 // 5, ω => 7)
+  H3_n =
+    point3[Δ] * (t3(1, 1) - t3(3, 3)) +
+    point3[F] * (t3(1, 2) + t3(2, 1) + t3(2, 3) + t3(3, 2)) * cos(ω * t)
+  L3_n = hamiltonian_action(H3_n) + point3[κ] * dissipator(t3(1, 1) - t3(2, 2))
+  num3 = floquet_expansion(L3_n, ω, t, GKSLNormalForm(), 4)
+  for n in 0:3
+    @test maps_agree(effective_component(sym3, n), effective_component(num3, n), point3)
+  end
 end
 
 @testset "Simplicial linear cone assumptions in symbolic GKSLNormalForm" begin
