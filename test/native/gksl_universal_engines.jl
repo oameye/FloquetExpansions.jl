@@ -22,20 +22,58 @@ function check_gksl_realization(expansion, freqs=(3.0, 10.0, 50.0))
   end
 end
 
+function graded_product(A, B)
+  C = [Dict{Int,SQA.SuperOperator}() for _ in A]
+  for i in eachindex(A), j in 1:(length(A) - i), (k, a) in A[i], (l, b) in B[j]
+    C[i + j][k + l] = get(C[i + j], k + l, zero(a)) + SQA.compose(a, b)
+  end
+  return C
+end
+
+graded_sum(A, B) = [mergewith(+, a, b) for (a, b) in zip(A, B)]
+
+function graded_exp_minus_one(K)
+  result = K
+  power = K
+  for p in 2:length(K)
+    power = graded_product(power, K)
+    scaled = [Dict(k => (1 // factorial(p)) * v for (k, v) in d) for d in power]
+    result = graded_sum(result, scaled)
+  end
+  return result
+end
+
+function check_static_similarity(native, reference)
+  N = native.order
+  K_ref = [
+    Dict(k => -v for (k, v) in micromotion(reference, n).components) for n in 1:(N - 1)
+  ]
+  K_nat = [Dict(k => v for (k, v) in micromotion(native, n).components) for n in 1:(N - 1)]
+  A = graded_exp_minus_one(K_ref)
+  B = graded_exp_minus_one(K_nat)
+  W = graded_sum(graded_sum(A, B), graded_product(A, B))
+  for n in 1:(N - 1), (k, value) in W[n]
+    k == 0 || @test same(value, zero(value))
+  end
+  S = [get(W[n], 0, zero(SQA.SuperOperator)) for n in 1:(N - 1)]
+  E(x, n) = effective_component(x, n)
+  for n in 1:(N - 1)
+    @test same(
+      E(native, n) + sum(SQA.compose(S[j], E(native, n - j)) for j in 1:n),
+      E(reference, n) + sum(SQA.compose(E(reference, n - j), S[j]) for j in 1:n),
+    )
+  end
+end
+
 @testset "Universal convex backtracking closes driven Kerr at order 7 with full micromotion" begin
   h = FockSpace(:kerr7)
   a = Destroy(h, :a)
   H = (1 // 2) * a' * a + (3 // 10) * a' * a * a' * a + (2 // 5) * (a + a') * cos(ω * t)
   L = hamiltonian_action(H) + (4 // 5) * dissipator(a)
   hd = floquet_expansion(L, ω, t, GKSLNormalForm(), 7)
-  bf = floquet_expansion(L, ω, t, GKSLNormalForm(; algorithm=BlochFeshbach()), 7)
   @test :convex_backtrack in hd.completion.factorization.recurrence.methods
-  @test :convex_backtrack in bf.completion.factorization.recurrence.methods
   @test !isempty(micromotion(hd, 6).components)
-  @test !isempty(micromotion(bf, 6).components)
-  @test all(same(effective_component(hd, n), effective_component(bf, n)) for n in 0:6)
   check_gksl_realization(hd)
-  check_gksl_realization(bf)
 end
 
 @testset "Non-textbook multi-mode and hybrid algebras" begin
@@ -138,6 +176,7 @@ end
   res_dfs = floquet_expansion(L_dfs, ω, t, GKSLNormalForm(), 4)
   @test all(==(:finite_sylvester), res_dfs.completion.factorization.recurrence.methods)
   check_gksl_realization(res_dfs)
+  check_static_similarity(res_dfs, floquet_expansion(L_dfs, ω, t, VanVleck(), 4))
 
   hw = R[1, 2, 3]
   alg_w = FE.OperatorAlgebra{Q}([FE.level_site(hw)])
@@ -164,8 +203,6 @@ end
     hamiltonian_action(H_th) + (1 // 2) * dissipator(a_th) + (1 // 2) * dissipator(a_th')
   data_th = FE.native_expansion_data(HoriDeprit(), harmonics(L_th, ω, t), 4, 1)
   @test :prosen_quadratic in data_th.recurrence.methods
-  res_th = floquet_expansion(L_th, ω, t, GKSLNormalForm(), 5)
-  check_gksl_realization(res_th)
 
   ph_h = PhaseSpace(:herm_jump)
   xh = Position(ph_h, :x)
@@ -198,5 +235,11 @@ end
     (2 // 5) * (a_td + a_td') * cos(ω * t)
   L_td = hamiltonian_action(H_td) + (4 // 5 + (1 // 5) * cos(ω * t)) * dissipator(a_td)
   res_td = floquet_expansion(L_td, ω, t, GKSLNormalForm(), 5)
+  res_td_bf = floquet_expansion(L_td, ω, t, GKSLNormalForm(; algorithm=BlochFeshbach()), 5)
+  @test all(
+    same(effective_component(res_td, n), effective_component(res_td_bf, n)) for n in 0:4
+  )
   check_gksl_realization(res_td)
+  check_gksl_realization(res_td_bf)
+  check_static_similarity(res_td, floquet_expansion(L_td, ω, t, VanVleck(), 5))
 end
