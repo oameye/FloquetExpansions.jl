@@ -132,7 +132,7 @@ end
 
 @testset "symbolic GKSLNormalForm rejects what it cannot decide" begin
   H = kerr(Δ, χ, F)
-  @test_throws "the sign of γ - κ is not fixed" floquet_expansion(
+  @test_throws "the sign of -γ + κ is not fixed" floquet_expansion(
     lindbladian(H, κ - γ), ω, t, GKSLNormalForm(), 5
   )
   @test_throws "does not occur in the generator" floquet_expansion(

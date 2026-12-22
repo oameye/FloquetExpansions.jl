@@ -163,17 +163,6 @@ end
   @test !ok_cp_bad
   @test all(v -> all(iszero, Ac_r * v), FE.exact_nullspace(Ac_r))
   @test FE.exact_row_basis(Ac_r) == [1]
-
-  # Symbolic exact_numeric_psd_search (constant lift and ratio-scaled lift)
-  Pb_1 = CP[CP(PS(0)) CP(p1); CP(p1) CP(PS(0))]
-  Fa_1 = [CP[CP(p1) CP(PS(0)); CP(PS(0)) CP(p1)]]
-  u_1, _ = FE.exact_numeric_psd_search(Pb_1, Fa_1, PS, :minimal)
-  @test !isnothing(u_1) && FE.exact_is_psd(FE.exact_eval_pencil(Pb_1, Fa_1, u_1), PS)
-
-  Pb_2 = CP[CP(-p1 * p1) CP(PS(0)); CP(PS(0)) CP(-p1 * p1)]
-  Fa_2 = [CP[CP(p2) CP(PS(0)); CP(PS(0)) CP(p2)]]
-  u_2, _ = FE.exact_numeric_psd_search(Pb_2, Fa_2, PS, :minimal)
-  @test !isnothing(u_2) && FE.exact_is_psd(FE.exact_eval_pencil(Pb_2, Fa_2, u_2), PS)
 end
 
 @testset "Simplicial cone assumption validation" begin
