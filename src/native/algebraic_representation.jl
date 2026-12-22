@@ -8,10 +8,23 @@ struct AlgebraicLiouvilleRepresentation{T,R} <: NativeRepresentation
   algebra::OperatorAlgebra{T,R}
   frame::Vector{Monomial}
   index::Dict{Monomial,Int}
-  right_basis::Matrix{T}
-  right_identity::Vector{T}
-  metric::Matrix{T}
   gauge_degree::Int
+end
+
+function AlgebraicLiouvilleRepresentation(
+  algebra::OperatorAlgebra{T,R}, gauge_degree::Int
+) where {T,R}
+  return AlgebraicLiouvilleRepresentation{T,R}(
+    algebra, Monomial[], Dict{Monomial,Int}(), gauge_degree
+  )
+end
+
+function AlgebraicLiouvilleRepresentation(
+  algebra::OperatorAlgebra{T,R}, degree::Int, gauge_degree::Int
+) where {T,R}
+  frame = algebra_monomials(algebra, degree)
+  index = Dict{Monomial,Int}(m => k for (k, m) in pairs(frame))
+  return AlgebraicLiouvilleRepresentation{T,R}(algebra, frame, index, gauge_degree)
 end
 
 function site_monomials(site::AlgebraSite, degree::Int)
@@ -41,34 +54,52 @@ function algebra_monomials(algebra::OperatorAlgebra, degree::Int)
     end
     monomials = next
   end
-  identity = identity_monomial(algebra)
+  identity = algebra.identity
   return sort!(Monomial[m for (m, _) in monomials if m != identity])
 end
 
-function AlgebraicLiouvilleRepresentation(
-  algebra::OperatorAlgebra{T,R}, degree::Int, gauge_degree::Int
-) where {T,R}
-  frame = algebra_monomials(algebra, degree)
-  index = Dict(m => k for (k, m) in pairs(frame))
-  n = length(frame)
-  identity = identity_monomial(algebra)
-  basis = exact_zeros(T, n + 1, n + 1)
-  basis[n + 1, n + 1] = one(T)
-  for (ν, F) in pairs(frame)
-    for (M, c) in monomial_adjoint(algebra, F)
-      row = M == identity ? n + 1 : get(index, M, 0)
-      row == 0 &&
-        throw(ArgumentError("the algebraic frame is not closed under the adjoint"))
-      basis[row, ν] += c
+function ensure_monomial!(rep::AlgebraicLiouvilleRepresentation, M::Monomial)
+  M == rep.algebra.identity && return 0
+  idx = get(rep.index, M, 0)
+  idx > 0 && return idx
+  queue = Monomial[M]
+  head = 1
+  while head <= length(queue)
+    cur = queue[head]
+    head += 1
+    (cur == rep.algebra.identity || haskey(rep.index, cur)) && continue
+    push!(rep.frame, cur)
+    rep.index[cur] = length(rep.frame)
+    for (adj_m, _) in monomial_adjoint(rep.algebra, cur)
+      (adj_m == rep.algebra.identity || haskey(rep.index, adj_m)) && continue
+      push!(queue, adj_m)
     end
   end
-  coordinates = exact_solve(basis, Matrix{T}(LinearAlgebra.I, n + 1, n + 1))
-  right_basis = coordinates[1:n, 1:n]
-  right_identity = coordinates[n + 1, 1:n]
-  metric = Matrix{T}(LinearAlgebra.I, n, n)
-  return AlgebraicLiouvilleRepresentation{T,R}(
-    algebra, frame, index, right_basis, right_identity, metric, gauge_degree
-  )
+  return rep.index[M]
+end
+
+function ensure_operator!(rep::AlgebraicLiouvilleRepresentation, op::AlgebraOperator)
+  for (M, _) in op.terms
+    ensure_monomial!(rep, M)
+  end
+  return rep
+end
+
+function ensure_superoperator!(
+  rep::AlgebraicLiouvilleRepresentation, L::AlgebraSuperoperator
+)
+  for ((X, M), _) in L.terms
+    ensure_monomial!(rep, X)
+    ensure_monomial!(rep, M)
+  end
+  return rep
+end
+
+function seed_degree_frame!(rep::AlgebraicLiouvilleRepresentation, degree::Int)
+  for M in algebra_monomials(rep.algebra, degree)
+    ensure_monomial!(rep, M)
+  end
+  return rep
 end
 
 function frame_operator(representation::AlgebraicLiouvilleRepresentation, μ::Int)
@@ -87,19 +118,17 @@ end
 function native_kossakowski(
   representation::AlgebraicLiouvilleRepresentation{T}, L::AlgebraSuperoperator
 ) where {T}
+  ensure_superoperator!(representation, L)
   n = length(representation.frame)
-  identity = identity_monomial(representation.algebra)
+  identity = representation.algebra.identity
   C = exact_zeros(T, n, n)
   for ((X, M), c) in L.terms
     (X == identity || M == identity) && continue
-    μ = get(representation.index, X, 0)
-    k = get(representation.index, M, 0)
-    (μ == 0 || k == 0) && throw(
-      NativeFrameError("superoperator has a sandwich term outside the algebraic frame")
-    )
-    for ν in 1:n
-      w = representation.right_basis[ν, k]
-      iszero(w) || (C[μ, ν] += c * w)
+    μ = representation.index[X]
+    for (M_adj, d) in monomial_adjoint(representation.algebra, M)
+      M_adj == identity && continue
+      ν = representation.index[M_adj]
+      C[μ, ν] += c * conj(d)
     end
   end
   return C
@@ -109,16 +138,18 @@ function native_hamiltonian(
   representation::AlgebraicLiouvilleRepresentation{T,R}, L::AlgebraSuperoperator
 ) where {T,R}
   algebra = representation.algebra
-  identity = identity_monomial(algebra)
+  identity = algebra.identity
   K = Dict{Monomial,T}()
   for ((X, M), c) in L.terms
     if M == identity
       accumulate!(K, X, c)
     elseif X != identity
-      k = get(representation.index, M, 0)
-      k == 0 &&
-        throw(NativeFrameError("superoperator has a term outside the algebraic frame"))
-      accumulate!(K, X, c * representation.right_identity[k])
+      for (M_adj, d) in monomial_adjoint(algebra, M)
+        if M_adj == identity
+          accumulate!(K, X, c * conj(d))
+          break
+        end
+      end
     end
   end
   G = AlgebraOperator{T,R}(algebra, K)
@@ -127,27 +158,120 @@ function native_hamiltonian(
   return H
 end
 
+function frame_hamiltonian_direction(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, H::AlgebraOperator{T,R}
+) where {T,R}
+  return -im * (left_action(H) - right_action(H))
+end
+
+function frame_dissipator_unit(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
+) where {T,R}
+  F = frame_operator(representation, μ)
+  Gd = adjoint(frame_operator(representation, ν))
+  norm = Gd * F
+  half = T(-1 // 2)
+  S = sandwich(F, Gd)
+  add_scaled_superoperator!(S, half, left_action(norm))
+  add_scaled_superoperator!(S, half, right_action(norm))
+  return S
+end
+
+function frame_dissipator_pair(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
+) where {T,R}
+  D1 = frame_dissipator_unit(representation, μ, ν)
+  D2 = frame_dissipator_unit(representation, ν, μ)
+  re_dir = copy(D1)
+  add_scaled_superoperator!(re_dir, one(T), D2)
+  im_dir = scale_superoperator(T(zero(R), one(R)), D1)
+  add_scaled_superoperator!(im_dir, T(zero(R), -one(R)), D2)
+  return re_dir, im_dir
+end
+
 function native_gksl(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   H::AlgebraOperator,
   C::AbstractMatrix,
 ) where {T,R}
-  result = -im * (left_action(H) - right_action(H))
-  n = length(representation.frame)
-  for ν in 1:n, μ in 1:n
-    iszero(C[μ, ν]) && continue
-    F = frame_operator(representation, μ)
+  result = frame_hamiltonian_direction(representation, H)
+  n = size(C, 1)
+  half = T(-1 // 2)
+  for ν in 1:n
+    any(μ -> !iszero(C[μ, ν]), 1:n) || continue
     Gd = adjoint(frame_operator(representation, ν))
-    norm = Gd * F
-    result =
-      result +
-      T(C[μ, ν]) *
-      (sandwich(F, Gd) - (1 // 2) * left_action(norm) - (1 // 2) * right_action(norm))
+    for μ in 1:n
+      c = C[μ, ν]
+      iszero(c) && continue
+      cT = T(c)
+      F = frame_operator(representation, μ)
+      add_sandwich!(result, F, Gd, cT)
+      norm = Gd * F
+      c_half = cT * half
+      add_scaled_superoperator!(result, c_half, left_action(norm))
+      add_scaled_superoperator!(result, c_half, right_action(norm))
+    end
   end
   return result
 end
 
 native_matches(::AlgebraicLiouvilleRepresentation, A, B) = A == B
+
+function _add_scaled(
+  S::AlgebraSuperoperator{T,R}, coordinate, G::AlgebraSuperoperator{T,R}
+) where {T,R}
+  return add_scaled_superoperator!(S, T(coordinate), G)
+end
+
+function monomial_site_weights(algebra::OperatorAlgebra, M::Monomial)
+  ns = length(algebra.sites)
+  w = Vector{Int}(undef, ns)
+  for (s, site) in pairs(algebra.sites)
+    off = algebra.offsets[s]
+    if site.kind == BOSON_SITE || site.kind == PHASE_SITE
+      w[s] = M[off + 1] - M[off + 2]
+    elseif site.kind == SPIN_SITE
+      w[s] = M[off + 1] - M[off + 3]
+    else
+      a, b = M[off + 1], M[off + 2]
+      w[s] = (a == 0 && b == 0) ? 0 : (a - b)
+    end
+  end
+  return w
+end
+
+function infer_u1_charges(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
+  ns = length(algebra.sites)
+  ns == 0 && return Vector{Int}[]
+  rows = Vector{Rational{Int}}[]
+  for ((X, Y), c) in L0.terms
+    iszero(c) && continue
+    w = monomial_site_weights(algebra, X) .+ monomial_site_weights(algebra, Y)
+    any(!iszero, w) && push!(rows, Rational{Int}[Rational{Int}(x) for x in w])
+  end
+  isempty(rows) && return Vector{Int}[[i == s ? 1 : 0 for i in 1:ns] for s in 1:ns]
+  A = exact_zeros(Rational{Int}, length(rows), ns)
+  for (i, r) in pairs(rows)
+    A[i, :] = r
+  end
+  ker = exact_nullspace(A)
+  charges = Vector{Int}[]
+  for v in ker
+    den_lcm = 1
+    for x in v
+      den_lcm = lcm(den_lcm, denominator(x))
+    end
+    push!(charges, Int[Int(numerator(x * den_lcm)) for x in v])
+  end
+  return charges
+end
+
+function monomial_charge_tuple(
+  algebra::OperatorAlgebra, charges::Vector{Vector{Int}}, M::Monomial
+)
+  w = monomial_site_weights(algebra, M)
+  return Int[sum(c[s] * w[s] for s in eachindex(w)) for c in charges]
+end
 
 function native_slot_solve(
   representation::AlgebraicLiouvilleRepresentation{T,R},
@@ -155,18 +279,46 @@ function native_slot_solve(
   known,
   active,
   weights,
-  family,
+  family;
+  mode::Symbol=:minimal,
+  cover_target=nothing,
 ) where {T,R}
-  solution = native_exact_static_solve(
+  n = size(residual, 1)
+  padded_images = Matrix{T}[
+    size(img, 1) == n ? img : _pad_square(img, n) for img in family.images
+  ]
+  padded_known = size(known, 1) == n ? known : _pad_square(known, n)
+  padded_active = size(active, 1) == n ? active : _pad_rows(active, n)
+  padded_cover = if isnothing(cover_target) || size(cover_target, 1) == n
+    cover_target
+  else
+    _pad_square(cover_target, n)
+  end
+  return native_exact_static_solve(
     residual,
-    known,
-    active,
+    padded_known,
+    padded_active,
     R[real(weight) for weight in weights],
-    family.images,
-    representation.metric,
-    family.metric,
+    padded_images,
+    LinearAlgebra.I,
+    family.metric;
+    mode=mode,
+    cover_target=padded_cover,
   )
-  return solution
+end
+
+function _pad_square(M::AbstractMatrix{T}, n::Int) where {T}
+  out = exact_zeros(T, n, n)
+  m = size(M, 1)
+  out[1:m, 1:m] = M
+  return out
+end
+
+function _pad_rows(M::AbstractMatrix{T}, n::Int) where {T}
+  out = exact_zeros(T, n, size(M, 2))
+  m = size(M, 1)
+  out[1:m, :] = M
+  return out
 end
 
 function native_gauge_metric(
@@ -175,15 +327,26 @@ function native_gauge_metric(
 ) where {T,R}
   n = length(directions)
   metric = exact_zeros(R, n, n)
-  for k in 1:n, l in k:n
-    A = directions[k].terms
-    B = directions[l].terms
-    value = zero(T)
-    for (key, v) in B
-      haskey(A, key) && (value += conj(A[key]) * v)
+  buckets = Dict{Tuple{Monomial,Monomial},Vector{Tuple{Int,T}}}()
+  for (k, dir) in pairs(directions)
+    for (key, v) in dir.terms
+      iszero(v) && continue
+      push!(get!(Vector{Tuple{Int,T}}, buckets, key), (k, v))
     end
-    metric[k, l] = real(value)
-    metric[l, k] = real(value)
+  end
+  for entries in values(buckets)
+    m = length(entries)
+    for a in 1:m
+      ka, va = entries[a]
+      ca = conj(va)
+      metric[ka, ka] += real(ca * va)
+      for b in (a + 1):m
+        kb, vb = entries[b]
+        v = real(ca * vb)
+        metric[ka, kb] += v
+        metric[kb, ka] += v
+      end
+    end
   end
   return metric
 end
@@ -207,32 +370,24 @@ function hermitian_generators(
 end
 
 function algebraic_gauge_directions(
-  representation::AlgebraicLiouvilleRepresentation{T,R}, gauge_degree::Int
+  representation::AlgebraicLiouvilleRepresentation{T,R},
+  gauge_degree::Int,
+  L0::Union{Nothing,AlgebraSuperoperator{T,R}}=nothing,
 ) where {T,R}
   algebra = representation.algebra
-  n = length(representation.frame)
+  seed_degree_frame!(representation, gauge_degree)
   selected = [monomial_degree(algebra, F) <= gauge_degree for F in representation.frame]
   small = findall(selected)
   directions = AlgebraSuperoperator{T,R}[]
-  zero_frame = exact_zeros(T, n, n)
   for h in hermitian_generators(representation, selected)
-    push!(directions, native_gksl(representation, h, zero_frame))
+    push!(directions, frame_hamiltonian_direction(representation, h))
   end
-  empty_hamiltonian = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
   for (i, μ) in pairs(small), ν in small[i:end]
     if μ == ν
-      unit = copy(zero_frame)
-      unit[μ, μ] = one(T)
-      push!(directions, native_gksl(representation, empty_hamiltonian, unit))
+      push!(directions, frame_dissipator_unit(representation, μ, μ))
     else
-      real_unit = copy(zero_frame)
-      real_unit[μ, ν] = one(T)
-      real_unit[ν, μ] = one(T)
-      imag_unit = copy(zero_frame)
-      imag_unit[μ, ν] = im
-      imag_unit[ν, μ] = -im
-      push!(directions, native_gksl(representation, empty_hamiltonian, real_unit))
-      push!(directions, native_gksl(representation, empty_hamiltonian, imag_unit))
+      re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
+      push!(directions, re_dir, im_dir)
     end
   end
   return directions
@@ -241,7 +396,7 @@ end
 function native_gauge_families(representation::AlgebraicLiouvilleRepresentation, L0)
   return [
     native_gauge_family(
-      representation, algebraic_gauge_directions(representation, degree), L0
+      representation, algebraic_gauge_directions(representation, degree, L0), L0
     ) for degree in 1:(representation.gauge_degree)
   ]
 end

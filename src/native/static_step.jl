@@ -9,6 +9,11 @@ struct NativeStaticStep{X,O,S}
   S::X
   H::O
   solution::S
+  method::Symbol
+end
+
+function NativeStaticStep(E::X, S::X, H::O, solution::Sol) where {X,O,Sol}
+  return NativeStaticStep{X,O,Sol}(E, S, H, solution, :primal_polynomial)
 end
 
 native_commutator(A, B) = A * B - B * A
@@ -21,13 +26,28 @@ end
 
 native_gauge_metric(::NativeRepresentation, _) = zeros(Float64, 0, 0)
 
-function native_gauge_family(representation::NativeRepresentation, directions, L0)
-  images = [
-    native_kossakowski(representation, native_commutator(L0, G)) for G in directions
-  ]
-  return NativeGaugeFamily(
-    directions, images, native_gauge_metric(representation, directions)
-  )
+function native_gauge_family(
+  representation::NativeRepresentation, directions::AbstractVector{D}, L0
+) where {D}
+  kept = D[]
+  images = nothing
+  for G in directions
+    comm = native_commutator(L0, G)
+    iszero(comm) && continue
+    img = native_kossakowski(representation, comm)
+    push!(kept, G)
+    if isnothing(images)
+      images = typeof(img)[img]
+    else
+      push!(images, img)
+    end
+  end
+  final_images = if isnothing(images)
+    Matrix{eltype(native_kossakowski(representation, L0))}[]
+  else
+    images
+  end
+  return NativeGaugeFamily(kept, final_images, native_gauge_metric(representation, kept))
 end
 
 function native_static_step(
@@ -37,7 +57,9 @@ function native_static_step(
   residual,
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
-  weights::AbstractVector{<:Number},
+  weights::AbstractVector{<:Number};
+  mode::Symbol=:minimal,
+  cover_target=nothing,
 )
   directions = family.directions
   solution = native_slot_solve(
@@ -46,12 +68,15 @@ function native_static_step(
     known,
     active,
     weights,
-    family,
+    family;
+    mode=mode,
+    cover_target=cover_target,
   )
 
   S = zero(L0)
   for (coordinate, G) in zip(solution.coordinates, directions)
-    S += coordinate * G
+    iszero(coordinate) && continue
+    S = _add_scaled(S, coordinate, G)
   end
   E = residual + native_commutator(L0, S)
 
@@ -64,8 +89,10 @@ function native_static_step(
   native_matches(representation, E, native_gksl(representation, H, coefficient)) || throw(
     ArgumentError("native static step failed its Hamiltonian/Kossakowski reconstruction")
   )
-  return NativeStaticStep(E, S, H, solution)
+  return NativeStaticStep(E, S, H, solution, :primal_polynomial)
 end
+
+_add_scaled(S, coordinate, G) = S + coordinate * G
 
 function native_static_step(
   representation::NativeRepresentation,
@@ -88,4 +115,18 @@ function native_static_step(
   return native_static_step(
     representation, families[end], L0, residual, known, active, weights
   )
+end
+
+function native_order_step(
+  representation::NativeRepresentation,
+  families,
+  L0,
+  residual,
+  known::AbstractMatrix{<:Number},
+  active::AbstractMatrix{<:Number},
+  weights::AbstractVector{<:Number},
+  order::Int,
+  last_order::Int,
+)
+  return native_static_step(representation, families, L0, residual, known, active, weights)
 end

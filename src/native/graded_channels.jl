@@ -8,6 +8,13 @@ function GradedChannel{T}(onset::Int, coefficients::Vector{Vector{T}}) where {T}
   return GradedChannel{T}(onset, one(T), coefficients)
 end
 
+function copy_channels(channels::AbstractVector{GradedChannel{T}}) where {T}
+  return GradedChannel{T}[
+    GradedChannel{T}(ch.onset, ch.weight, Vector{T}[copy(v) for v in ch.coefficients]) for
+    ch in channels
+  ]
+end
+
 function active_weights(
   channels::AbstractVector{GradedChannel{T}}, indices::AbstractVector{Int}
 ) where {T}
@@ -21,9 +28,12 @@ function active_channels(
   for (index, channel) in pairs(channels)
     channel.onset < order && push!(indices, index)
   end
-  active = Matrix{T}(undef, dimension, length(indices))
+  active = exact_zeros(T, dimension, length(indices))
   for (column, index) in pairs(indices)
-    active[:, column] = channels[index].coefficients[1]
+    lead = channels[index].coefficients[1]
+    for i in eachindex(lead)
+      active[i, column] = lead[i]
+    end
   end
   return indices, active
 end
@@ -39,13 +49,14 @@ function hermitian_part(X::AbstractMatrix)
 end
 
 function add_outer!(
-  result::AbstractMatrix{T}, weight::T, u::AbstractVector{T}, v::AbstractVector{T}
+  result::AbstractMatrix{T}, weight::T, u::AbstractVector, v::AbstractVector
 ) where {T}
   for j in eachindex(v)
-    conjugate = conj(v[j])
+    conjugate = conj(T(v[j]))
     iszero(conjugate) && continue
     for i in eachindex(u)
-      result[i, j] += (weight * u[i]) * conjugate
+      ui = T(u[i])
+      iszero(ui) || (result[i, j] += (weight * ui) * conjugate)
     end
   end
   return result
