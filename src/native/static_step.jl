@@ -22,12 +22,14 @@ end
 
 native_gauge_metric(::NativeRepresentation, _) = zeros(Float64, 0, 0)
 
-function native_gauge_family(
-  representation::NativeRepresentation, directions::AbstractVector{D}, L0
+function append_gauge_directions!(
+  kept::Vector{D},
+  images::Vector,
+  seen::Set{D},
+  representation::NativeRepresentation,
+  directions::AbstractVector,
+  L0,
 ) where {D}
-  kept = D[]
-  seen = Set{D}()
-  images = Matrix{eltype(native_kossakowski(representation, L0))}[]
   for G in directions
     G in seen && continue
     push!(seen, G)
@@ -36,6 +38,15 @@ function native_gauge_family(
     push!(kept, G)
     push!(images, native_kossakowski(representation, comm))
   end
+  return kept, images
+end
+
+function native_gauge_family(
+  representation::NativeRepresentation, directions::AbstractVector{D}, L0
+) where {D}
+  kept = D[]
+  images = Matrix{eltype(native_kossakowski(representation, L0))}[]
+  append_gauge_directions!(kept, images, Set{D}(), representation, directions, L0)
   return NativeGaugeFamily(kept, images, native_gauge_metric(representation, kept))
 end
 

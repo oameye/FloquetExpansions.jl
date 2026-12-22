@@ -306,9 +306,20 @@ mutable struct GKSLSlot{P<:NativeRepresentation,F,Pr,X,O,T,R}
   checkpoints::Dict{Int,RecurrenceCheckpoint{X,O,T}}
   overrides::Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}
   cover_policies::Dict{Int,Matrix{T}}
-  birth_ranks::Dict{Int,Int}
-  dark_residuals::Dict{Int,Matrix{T}}
+  accepted_stats::Dict{Int,Tuple{Int,Matrix{T}}}
   backtracked::Bool
+end
+
+function snapshot_kick(kick::Vector{Harmonics{X}}, order::Int) where {X}
+  return Harmonics{X}[k <= order ? kick[k] : copy(kick[k]) for k in eachindex(kick)]
+end
+
+function slot_channel_state(
+  channels::Vector{GradedChannel{T}}, order::Int, dim::Int
+) where {T}
+  known = known_gram(channels, order, dim)
+  indices, active = active_channels(channels, order, dim)
+  return known, indices, active, active_weights(channels, indices)
 end
 
 function record_checkpoint!(
@@ -319,12 +330,11 @@ function record_checkpoint!(
   kick::Vector{Harmonics{X}},
   Vhat::X,
 ) where {P,F,Pr,X,O,T,R}
-  kick_snap = Harmonics{X}[k <= order ? kick[k] : copy(kick[k]) for k in eachindex(kick)]
   slot.checkpoints[order] = RecurrenceCheckpoint{X,O,T}(
     order,
     copy(E),
     copy(S),
-    kick_snap,
+    snapshot_kick(kick, order),
     copy(slot.H),
     copy_channels(slot.channels),
     copy(slot.methods),
@@ -339,9 +349,7 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
     ensure_superoperator!(representation, Vhat)
   end
   dimension = representation_dimension(representation, slot.base_dimension)
-  known = known_gram(slot.channels, order, dimension)
-  indices, active = active_channels(slot.channels, order, dimension)
-  rates = active_weights(slot.channels, indices)
+  known, indices, active, rates = slot_channel_state(slot.channels, order, dimension)
   step = if haskey(slot.overrides, order)
     slot.overrides[order]
   else
@@ -369,8 +377,7 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
     end
   end
   final_dim = representation_dimension(representation, slot.base_dimension)
-  slot.birth_ranks[order] = size(step.solution.newborn, 2)
-  slot.dark_residuals[order] = step.solution.dark_residual
+  slot.accepted_stats[order] = (size(step.solution.newborn, 2), step.solution.dark_residual)
   push!(slot.methods, step.method)
   push!(slot.H, step.H)
   accept_native_step!(slot.channels, indices, step, order)
@@ -406,10 +413,7 @@ function floquet_recurrence(
   else
     E = copy(resume.E)
     S = copy(resume.S)
-    Y = Harmonics{X}[
-      k <= resume.order ? resume.kick[k] : copy(resume.kick[k]) for
-      k in eachindex(resume.kick)
-    ]
+    Y = snapshot_kick(resume.kick, resume.order)
     start_order = resume.order
   end
 
@@ -453,10 +457,7 @@ function floquet_recurrence(
   else
     E = copy(resume.E)
     S = copy(resume.S)
-    G = Harmonics{X}[
-      k <= resume.order ? resume.kick[k] : copy(resume.kick[k]) for
-      k in eachindex(resume.kick)
-    ]
+    G = snapshot_kick(resume.kick, resume.order)
     start_order = resume.order
   end
 
@@ -516,8 +517,7 @@ function restore_slot_checkpoint!(slot::GKSLSlot, cp::RecurrenceCheckpoint, step
   slot.overrides[k] = step
   filter!(p -> first(p) <= k, slot.overrides)
   filter!(p -> first(p) <= k, slot.checkpoints)
-  filter!(p -> first(p) <= k, slot.birth_ranks)
-  filter!(p -> first(p) <= k, slot.dark_residuals)
+  filter!(p -> first(p) <= k, slot.accepted_stats)
   return slot
 end
 
@@ -535,9 +535,7 @@ function try_same_order_farkas_step(
   (n, obs_count) in tried_same_order && return nothing
   push!(tried_same_order, (n, obs_count))
   cp_n = slot.checkpoints[n]
-  known_n = known_gram(cp_n.channels, n, dim)
-  idx_n, active_n = active_channels(cp_n.channels, n, dim)
-  rates_n = active_weights(cp_n.channels, idx_n)
+  known_n, _, active_n, rates_n = slot_channel_state(cp_n.channels, n, dim)
   extra_n = farkas_targeted_directions(
     representation,
     slot.L0,
@@ -546,15 +544,8 @@ function try_same_order_farkas_step(
     min(n + 1, representation.gauge_degree + 1),
   )
   isempty(extra_n) && return nothing
-  charges_n, parities_n = slot_invariant_symmetries(
-    representation, slot.L0, cp_n.Vhat, known_n, active_n
-  )
-  base_n = ensure_degree_family!(
-    slot.families, representation, slot.L0, slot.families.max_degree, charges_n, parities_n
-  )
-  aug_fam = extend_gauge_family(representation, base_n, extra_n, slot.L0)
-  step_n = try_native_static_step(
-    representation, aug_fam, slot.L0, cp_n.Vhat, known_n, active_n, rates_n
+  step_n = try_extended_family_step(
+    representation, slot.families, slot.L0, cp_n.Vhat, known_n, active_n, rates_n, extra_n
   )
   return isnothing(step_n) ? nothing : (cp_n, step_n)
 end
@@ -577,9 +568,7 @@ function try_backtrack_pass(
     push!(tried_expansions, (k, augment, obs_count))
     cp = slot.checkpoints[k]
     dim_k = representation_dimension(representation, dimension)
-    known_k = known_gram(cp.channels, k, dim_k)
-    idx_k, active_k = active_channels(cp.channels, k, dim_k)
-    rates_k = active_weights(cp.channels, idx_k)
+    known_k, _, active_k, rates_k = slot_channel_state(cp.channels, k, dim_k)
     step_k = try_cover_expansion_at_order(
       slot, cp, known_k, active_k, rates_k, W_tot, W_n, obstructed, augment, min(k + 2, 5)
     )
@@ -623,8 +612,7 @@ function native_recurrence(
     Dict{Int,RecurrenceCheckpoint{X,O,T}}(),
     Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}(),
     Dict{Int,Matrix{T}}(),
-    Dict{Int,Int}(),
-    Dict{Int,Matrix{T}}(),
+    Dict{Int,Tuple{Int,Matrix{T}}}(),
     false,
   )
 

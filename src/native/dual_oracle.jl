@@ -89,6 +89,58 @@ function prepare_dual_subframe(
   return CV, padded_known, padded_active, padded_cover, charges, parities, small
 end
 
+function dual_oracle_candidates(
+  representation::AlgebraicLiouvilleRepresentation{T,R},
+  family,
+  sub::Vector{Int},
+  charges::Vector{Vector{Int}}=Vector{Int}[],
+  parities::Vector{Vector{Int}}=Vector{Int}[],
+) where {T,R}
+  algebra = representation.algebra
+  n = length(representation.frame)
+  m = length(sub)
+  selected = falses(n)
+  for μ in sub
+    selected[μ] = true
+  end
+  filter_sym = !isempty(charges) || !isempty(parities)
+  sym_keys = if filter_sym
+    [monomial_symmetry_key(algebra, charges, parities, representation.frame[μ]) for μ in sub]
+  else
+    nothing
+  end
+  cand_H = AlgebraOperator{T,R}[]
+  cand_C = Tuple{Int,Int,Bool}[]
+  Ys = dual_image_type(family)[]
+  for h in hermitian_generators(representation, selected, charges, parities)
+    push!(cand_H, h)
+    push!(cand_C, (0, 0, false))
+    push!(Ys, dual_hamiltonian_image(representation, family, h))
+  end
+  empty_H = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
+  im_pos = T(zero(R), one(R))
+  im_neg = T(zero(R), -one(R))
+  for i in 1:m, j in i:m
+    !isnothing(sym_keys) && sym_keys[i] != sym_keys[j] && continue
+    μ, ν = sub[i], sub[j]
+    y1 = dual_dissipator_image(representation, family, μ, ν)
+    if i == j
+      push!(cand_H, empty_H)
+      push!(cand_C, (i, i, false))
+      push!(Ys, y1)
+    else
+      y2 = dual_dissipator_image(representation, family, ν, μ)
+      push!(cand_H, empty_H)
+      push!(cand_C, (i, j, false))
+      push!(Ys, dual_combine_images(family, one(T), y1, one(T), y2))
+      push!(cand_H, empty_H)
+      push!(cand_C, (i, j, true))
+      push!(Ys, dual_combine_images(family, im_pos, y1, im_neg, y2))
+    end
+  end
+  return cand_H, cand_C, Ys
+end
+
 function solve_dual_defect(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   CV::Matrix{T},
@@ -164,4 +216,104 @@ function finish_dual_step(
     embed_subcolumns(sub_solution.correction, sub, n_now),
   )
   return NativeStaticStep(E, S_lift, H_total, full_solution, method)
+end
+
+function solve_dual_on_subframe(
+  representation::AlgebraicLiouvilleRepresentation{T,R},
+  family,
+  L0::AlgebraSuperoperator{T,R},
+  residual::AlgebraSuperoperator{T,R},
+  CV::Matrix{T},
+  known::AbstractMatrix{<:Number},
+  active::AbstractMatrix{<:Number},
+  weights::AbstractVector{<:Number},
+  sub::Vector{Int},
+  mode::Symbol,
+  cover_target,
+  charges::Vector{Vector{Int}},
+  parities::Vector{Vector{Int}},
+) where {T,R}
+  cand_H, cand_C, Ys = dual_oracle_candidates(
+    representation, family, sub, charges, parities
+  )
+  null = exact_nullspace(dual_invariant_matrix(family, Ys))
+  sub_solution, full_coefficient, defect = solve_dual_defect(
+    representation,
+    CV,
+    known,
+    active,
+    weights,
+    sub,
+    cand_H,
+    cand_C,
+    null,
+    mode,
+    cover_target,
+  )
+  S_lift, comm = dual_invert_ad(representation, family, L0, defect)
+  label, method = dual_step_metadata(family)
+  return finish_dual_step(
+    representation,
+    L0,
+    residual,
+    sub,
+    sub_solution,
+    full_coefficient,
+    S_lift,
+    label,
+    method,
+    comm,
+  )
+end
+
+function dual_oracle_step(
+  representation::AlgebraicLiouvilleRepresentation{T,R},
+  family,
+  L0::AlgebraSuperoperator{T,R},
+  residual::AlgebraSuperoperator{T,R},
+  known::AbstractMatrix{<:Number},
+  active::AbstractMatrix{<:Number},
+  weights::AbstractVector{<:Number},
+  mode::Symbol=:minimal,
+  cover_target=nothing,
+) where {T,R}
+  CV, padded_known, padded_active, padded_cover, charges, parities, small = prepare_dual_subframe(
+    representation, L0, residual, known, active, cover_target
+  )
+  n = size(CV, 1)
+  try
+    return solve_dual_on_subframe(
+      representation,
+      family,
+      L0,
+      residual,
+      CV,
+      padded_known,
+      padded_active,
+      weights,
+      small,
+      mode,
+      padded_cover,
+      charges,
+      parities,
+    )
+  catch error
+    error isa Union{NativePositivityError,ParameterSignError} || rethrow()
+    (length(small) < n && n <= dual_full_subframe_limit(family)) || rethrow()
+    return solve_dual_on_subframe(
+      representation,
+      family,
+      L0,
+      residual,
+      CV,
+      padded_known,
+      padded_active,
+      weights,
+      collect(1:n),
+      mode,
+      padded_cover,
+      charges,
+      parities,
+    )
+  end
 end
