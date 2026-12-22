@@ -50,7 +50,7 @@ end
   @test FE.exact_sign(p1^2 - p1 * p2 + p2^2 + p1^3 + p2^3) == 1
 end
 
-@testset "Symbolic 3-level FiniteSylvester order 4 via tight-ring Bareiss" begin
+@testset "Symbolic 3-level FiniteSylvester order 4" begin
   lv3 = NLevelSpace(:sym3, 3)
   t3(i, j) = Transition(lv3, :t, i, j)
   H3 =
@@ -105,7 +105,7 @@ end
   )
 end
 
-@testset "Tight-ring Bareiss linear algebra and symbolic PSD search over ParameterScalar" begin
+@testset "Fraction-free linear algebra and symbolic PSD search over ParameterScalar" begin
   PS = FE.ParameterScalar
   CP = Complex{PS}
   p1 = FE.parameter_variable(1)
