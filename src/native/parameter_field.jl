@@ -61,11 +61,7 @@ Base.isone(a::ParameterScalar) = isone(a.value)
 Base.:(==)(a::ParameterScalar, b::ParameterScalar) = a.value == b.value
 function Base.hash(a::ParameterScalar, h::UInt)
   is_constant_fraction(a) || return hash(a.value, h)
-  return hash(
-    Rational{BigInt}(Nemo.constant_coefficient(numerator(a.value))) //
-    Rational{BigInt}(Nemo.constant_coefficient(denominator(a.value))),
-    h,
-  )
+  return hash(param_to_rat(a), h)
 end
 
 function is_constant_fraction(a::ParameterScalar)
@@ -149,7 +145,7 @@ end
 function univariate_sturm_sign_positive_ray(p::Nemo.QQMPolyRingElem, var::Int)
   deg = Nemo.degree(p, var)
   deg == 0 && return Nemo.sign(Int, Nemo.constant_coefficient(p))
-  R_uni, t = Nemo.polynomial_ring(Nemo.QQ, :t; cached=true)
+  R_uni, _ = Nemo.polynomial_ring(Nemo.QQ, :t; cached=true)
   coeffs = fill(Nemo.QQ(0), deg + 1)
   for (c, e) in zip(Nemo.coefficients(p), Nemo.exponent_vectors(p))
     coeffs[e[var] + 1] += c
@@ -343,44 +339,36 @@ function polya_positive_orthant(p::Nemo.QQMPolyRingElem, vars::Vector{Int})
   return false
 end
 
-function definite_factor_sign(p::Nemo.QQMPolyRingElem)
-  iszero(p) && return 0
+function direct_definite_sign(p::Nemo.QQMPolyRingElem, vars::Vector{Int})
+  iszero(p) && return 0, true
   s0 = Nemo.sign(Int, Nemo.leading_coefficient(p))
-  all(c -> Nemo.sign(Int, c) == s0, Nemo.coefficients(p)) && return s0
-  vars = poly_active_vars(p)
-  isempty(vars) && return s0
+  all(c -> Nemo.sign(Int, c) == s0, Nemo.coefficients(p)) && return s0, false
+  isempty(vars) && return s0, false
   if length(vars) == 1
-    return univariate_sturm_sign_positive_ray(p, vars[1])
+    s_uni = univariate_sturm_sign_positive_ray(p, vars[1])
+    return s_uni, s_uni == 0
   end
   hint = sample_positive_sign_hint(p, vars)
-  hint == 0 && return 0
+  hint == 0 && return 0, true
   q = hint < 0 ? -p : p
   if quadratic_pd_positive_orthant(q, vars) ||
     polya_positive_orthant(q, vars) ||
     positive_by_slices(q)
-    return hint
+    return hint, false
   end
-  return 0
+  return 0, false
+end
+
+function definite_factor_sign(p::Nemo.QQMPolyRingElem)
+  s, _ = direct_definite_sign(p, poly_active_vars(p))
+  return s
 end
 
 function definite_sign(p::Nemo.QQMPolyRingElem, a::ParameterScalar)
-  s0 = Nemo.sign(Int, Nemo.leading_coefficient(p))
-  all(c -> Nemo.sign(Int, c) == s0, Nemo.coefficients(p)) && return s0
   vars = poly_active_vars(p)
-  isempty(vars) && return s0
-  if length(vars) == 1
-    s_uni = univariate_sturm_sign_positive_ray(p, vars[1])
-    s_uni != 0 && return s_uni
-    throw(ParameterSignError(a))
-  end
-  hint = sample_positive_sign_hint(p, vars)
-  hint == 0 && throw(ParameterSignError(a))
-  q = hint < 0 ? -p : p
-  if quadratic_pd_positive_orthant(q, vars) ||
-    polya_positive_orthant(q, vars) ||
-    positive_by_slices(q)
-    return hint
-  end
+  s, falsified = direct_definite_sign(p, vars)
+  s != 0 && return s
+  falsified && throw(ParameterSignError(a))
   R_zz = tight_zz_ring(length(vars))
   p_zz, _ = qqpoly_to_tight_zz(p, vars, R_zz)
   fac = Nemo.factor(p_zz)
@@ -400,7 +388,7 @@ function parameter_sign(a::ParameterScalar)
   return definite_sign(numerator(a.value), a) * definite_sign(denominator(a.value), a)
 end
 
-exact_sign(a::ParameterScalar) = -parameter_sign(-a)
+exact_sign(a::ParameterScalar) = parameter_sign(a)
 Base.:<(a::ParameterScalar, b::ParameterScalar) = parameter_sign(b - a) > 0
 
 function Base.inv(z::Complex{ParameterScalar})
@@ -667,11 +655,14 @@ function parameter_term(coefficients::ParameterCoefficients, i::Int)
 end
 
 function parameter_polynomial(coefficients::ParameterCoefficients, p::Nemo.QQMPolyRingElem)
+  terms = SQA.CNum[
+    parameter_term(coefficients, i) for i in eachindex(coefficients.parameters)
+  ]
   result = zero(SQA.CNum)
   for (q, exponents) in zip(Nemo.coefficients(p), Nemo.exponent_vectors(p))
     term = convert(SQA.CNum, Rational{BigInt}(q))
     for (i, e) in pairs(exponents)
-      iszero(e) || (term *= parameter_term(coefficients, i)^e)
+      iszero(e) || (term *= terms[i]^e)
     end
     result += term
   end
@@ -933,10 +924,11 @@ function param_clear_rows_complex(
   return M
 end
 
-function zzmpoly_bareiss_rref!(M::Matrix{E}, ncols::Int) where {E}
+function zzmpoly_bareiss_rref!(M::Matrix{E}, ncols::Int, reduced::Bool=true) where {E}
   m, total = size(M)
   R_zz = Nemo.parent(M[1, 1])
   pivots = Int[]
+  is_piv_col = falses(ncols)
   row = 1
   prev_piv = one(R_zz)
   for col in 1:ncols
@@ -957,17 +949,23 @@ function zzmpoly_bareiss_rref!(M::Matrix{E}, ncols::Int) where {E}
     end
     best_r == 0 && continue
     if best_r != row
-      for j in 1:total
+      for j in (reduced ? 1 : col):total
         M[row, j], M[best_r, j] = M[best_r, j], M[row, j]
       end
     end
     piv = M[row, col]
-    for i in 1:m
+    i_start = reduced ? 1 : row + 1
+    for i in i_start:m
       i == row && continue
       fac = M[i, col]
+      j_start = i > row ? col + 1 : 1
+      if i < row && piv != prev_piv
+        M[i, pivots[i]] = piv
+      end
       if iszero(fac)
         if piv != prev_piv
-          for j in 1:total
+          for j in j_start:total
+            (j <= ncols && is_piv_col[j]) && continue
             v = M[i, j]
             iszero(v) && continue
             M[i, j] = isone(prev_piv) ? piv * v : Nemo.divexact(piv * v, prev_piv)
@@ -975,8 +973,8 @@ function zzmpoly_bareiss_rref!(M::Matrix{E}, ncols::Int) where {E}
         end
       else
         M[i, col] = zero(R_zz)
-        for j in 1:total
-          j == col && continue
+        for j in j_start:total
+          (j == col || (j <= ncols && is_piv_col[j])) && continue
           v = M[i, j]
           rv = M[row, j]
           (iszero(v) && iszero(rv)) && continue
@@ -990,6 +988,7 @@ function zzmpoly_bareiss_rref!(M::Matrix{E}, ncols::Int) where {E}
       end
     end
     push!(pivots, col)
+    is_piv_col[col] = true
     prev_piv = piv
     row += 1
   end
@@ -1021,31 +1020,10 @@ function param_complex_null_from_real(raw::Vector{Vector{ParameterScalar}}, n::I
   T = Complex{ParameterScalar}
   target = length(raw) ÷ 2
   target == 0 && return Vector{T}[]
-  selected = Vector{T}[]
-  pivots = Int[]
-  basis_rows = Vector{Vector{T}}()
-  for vec_r in raw
-    length(selected) == target && break
-    v = T[T(vec_r[2 * i - 1], vec_r[2 * i]) for i in 1:n]
-    w = copy(v)
-    for (p, brow) in zip(pivots, basis_rows)
-      f = w[p]
-      iszero(f) && continue
-      for i in eachindex(w)
-        w[i] -= f * brow[i]
-      end
-    end
-    p = findfirst(!iszero, w)
-    isnothing(p) && continue
-    inv_p = inv(w[p])
-    for i in eachindex(w)
-      w[i] *= inv_p
-    end
-    push!(pivots, p)
-    push!(basis_rows, w)
-    push!(selected, v)
-  end
-  return selected
+  complex_raw = Vector{T}[
+    T[T(vec_r[2 * i - 1], vec_r[2 * i]) for i in 1:n] for vec_r in raw
+  ]
+  return exact_select_independent_vectors(complex_raw, target)
 end
 
 function flint_solve(
@@ -1095,34 +1073,17 @@ function flint_solve(
   ]
 end
 
-function flint_rref_solve(
-  A::AbstractMatrix{ParameterScalar},
-  b::AbstractVector{ParameterScalar};
-  need_nullspace::Bool=true,
+function param_bareiss_rref_solve(
+  Anz::AbstractMatrix{ParameterScalar},
+  bnz::AbstractVector{ParameterScalar},
+  vars::Vector{Int},
+  need_nullspace::Bool,
 )
-  m, n = size(A)
-  nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :)) || !iszero(b[i])]
-  if isempty(nz_rows)
-    Z_full = if need_nullspace
-      Matrix{ParameterScalar}(LinearAlgebra.I, n, n)
-    else
-      exact_zeros(ParameterScalar, n, 0)
-    end
-    return true, exact_zeros(ParameterScalar, n), Z_full
-  end
-  Anz, bnz = A[nz_rows, :], b[nz_rows]
-  vars = param_active_vars(Anz, bnz)
-  if isempty(vars)
-    ok, x_r, Z_r = flint_rref_solve(
-      param_to_rat_array(Anz), param_to_rat_array(bnz); need_nullspace=need_nullspace
-    )
-    ok || return false, exact_zeros(ParameterScalar, n), exact_zeros(ParameterScalar, n, 0)
-    return true, rat_to_param_array(x_r), rat_to_param_array(Z_r)
-  end
+  n = size(Anz, 2)
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_real(Anz, bnz, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, n)
-  for i in (length(pivots) + 1):length(nz_rows)
+  for i in (length(pivots) + 1):size(Anz, 1)
     iszero(M[i, n + 1]) ||
       return false, exact_zeros(ParameterScalar, n), exact_zeros(ParameterScalar, n, 0)
   end
@@ -1132,38 +1093,21 @@ function flint_rref_solve(
   end
   need_nullspace || return true, x, exact_zeros(ParameterScalar, n, 0)
   cols = bareiss_real_nullspace(M, pivots, det_piv, n, vars)
-  Z = exact_zeros(ParameterScalar, n, length(cols))
-  for (k, col) in pairs(cols)
-    Z[:, k] = col
-  end
-  return true, x, Z
+  return true, x, exact_columns(ParameterScalar, n, cols)
 end
 
-function flint_rref_solve(
-  A::AbstractMatrix{Complex{ParameterScalar}},
-  b::AbstractVector{Complex{ParameterScalar}};
-  need_nullspace::Bool=true,
+function param_bareiss_rref_solve(
+  Anz::AbstractMatrix{Complex{ParameterScalar}},
+  bnz::AbstractVector{Complex{ParameterScalar}},
+  vars::Vector{Int},
+  need_nullspace::Bool,
 )
   T = Complex{ParameterScalar}
-  m, n = size(A)
-  nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :)) || !iszero(b[i])]
-  if isempty(nz_rows)
-    Z_full = need_nullspace ? Matrix{T}(LinearAlgebra.I, n, n) : exact_zeros(T, n, 0)
-    return true, exact_zeros(T, n), Z_full
-  end
-  Anz, bnz = A[nz_rows, :], b[nz_rows]
-  vars = param_active_vars(Anz, bnz)
-  if isempty(vars)
-    ok, x_r, Z_r = flint_rref_solve(
-      param_to_rat_array(Anz), param_to_rat_array(bnz); need_nullspace=need_nullspace
-    )
-    ok || return false, exact_zeros(T, n), exact_zeros(T, n, 0)
-    return true, rat_to_param_array(x_r), rat_to_param_array(Z_r)
-  end
+  n = size(Anz, 2)
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_complex(Anz, bnz, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, 2 * n)
-  for i in (length(pivots) + 1):(2 * length(nz_rows))
+  for i in (length(pivots) + 1):(2 * size(Anz, 1))
     iszero(M[i, 2 * n + 1]) || return false, exact_zeros(T, n), exact_zeros(T, n, 0)
   end
   x_real = exact_zeros(ParameterScalar, 2 * n)
@@ -1174,37 +1118,52 @@ function flint_rref_solve(
   need_nullspace || return true, x, exact_zeros(T, n, 0)
   raw = bareiss_real_nullspace(M, pivots, det_piv, 2 * n, vars)
   cols = param_complex_null_from_real(raw, n)
-  Z = exact_zeros(T, n, length(cols))
-  for (j, col) in pairs(cols)
-    Z[:, j] = col
-  end
-  return true, x, Z
+  return true, x, exact_columns(T, n, cols)
 end
 
-function flint_nullspace(A::AbstractMatrix{ParameterScalar})
+function flint_rref_solve(
+  A::AbstractMatrix{T}, b::AbstractVector{T}, need_nullspace::Bool=true
+) where {T<:Union{ParameterScalar,Complex{ParameterScalar}}}
   m, n = size(A)
-  nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :))]
+  nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :)) || !iszero(b[i])]
   if isempty(nz_rows)
-    return [
-      Vector{ParameterScalar}(Matrix{ParameterScalar}(LinearAlgebra.I, n, n)[:, j]) for
-      j in 1:n
-    ]
+    Z_full = need_nullspace ? Matrix{T}(LinearAlgebra.I, n, n) : exact_zeros(T, n, 0)
+    return true, exact_zeros(T, n), Z_full
   end
-  Anz = A[nz_rows, :]
-  vars = param_active_vars(Anz)
+  Anz, bnz = A[nz_rows, :], b[nz_rows]
+  vars = param_active_vars(Anz, bnz)
   if isempty(vars)
-    return Vector{ParameterScalar}[
-      rat_to_param_array(col) for col in flint_nullspace(param_to_rat_array(Anz))
-    ]
+    ok, x_r, Z_r = flint_rref_solve(
+      param_to_rat_array(Anz), param_to_rat_array(bnz), need_nullspace
+    )
+    ok || return false, exact_zeros(T, n), exact_zeros(T, n, 0)
+    return true, rat_to_param_array(x_r), rat_to_param_array(Z_r)
   end
+  return param_bareiss_rref_solve(Anz, bnz, vars, need_nullspace)
+end
+
+function param_bareiss_nullspace(Anz::AbstractMatrix{ParameterScalar}, vars::Vector{Int})
+  n = size(Anz, 2)
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_real(Anz, nothing, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, n)
   return bareiss_real_nullspace(M, pivots, det_piv, n, vars)
 end
 
-function flint_nullspace(A::AbstractMatrix{Complex{ParameterScalar}})
-  T = Complex{ParameterScalar}
+function param_bareiss_nullspace(
+  Anz::AbstractMatrix{Complex{ParameterScalar}}, vars::Vector{Int}
+)
+  n = size(Anz, 2)
+  R_zz = tight_zz_ring(length(vars))
+  M = param_clear_rows_complex(Anz, nothing, vars, R_zz)
+  pivots, det_piv = zzmpoly_bareiss_rref!(M, 2 * n)
+  raw = bareiss_real_nullspace(M, pivots, det_piv, 2 * n, vars)
+  return param_complex_null_from_real(raw, n)
+end
+
+function flint_nullspace(
+  A::AbstractMatrix{T}
+) where {T<:Union{ParameterScalar,Complex{ParameterScalar}}}
   m, n = size(A)
   nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :))]
   if isempty(nz_rows)
@@ -1217,11 +1176,7 @@ function flint_nullspace(A::AbstractMatrix{Complex{ParameterScalar}})
       rat_to_param_array(col) for col in flint_nullspace(param_to_rat_array(Anz))
     ]
   end
-  R_zz = tight_zz_ring(length(vars))
-  M = param_clear_rows_complex(Anz, nothing, vars, R_zz)
-  pivots, det_piv = zzmpoly_bareiss_rref!(M, 2 * n)
-  raw = bareiss_real_nullspace(M, pivots, det_piv, 2 * n, vars)
-  return param_complex_null_from_real(raw, n)
+  return param_bareiss_nullspace(Anz, vars)
 end
 
 function flint_row_basis(A::AbstractMatrix{ParameterScalar})
@@ -1229,7 +1184,7 @@ function flint_row_basis(A::AbstractMatrix{ParameterScalar})
   isempty(vars) && return flint_row_basis(param_to_rat_array(A))
   R_zz = tight_zz_ring(length(vars))
   Mt = param_clear_rows_real(Matrix{ParameterScalar}(transpose(A)), nothing, vars, R_zz)
-  pivots, _ = zzmpoly_bareiss_rref!(Mt, size(A, 1))
+  pivots, _ = zzmpoly_bareiss_rref!(Mt, size(A, 1), false)
   return pivots
 end
 
@@ -1240,7 +1195,7 @@ function flint_row_basis(A::AbstractMatrix{Complex{ParameterScalar}})
   Mt = param_clear_rows_complex(
     Matrix{Complex{ParameterScalar}}(transpose(A)), nothing, vars, R_zz
   )
-  pivots, _ = zzmpoly_bareiss_rref!(Mt, 2 * size(A, 1))
+  pivots, _ = zzmpoly_bareiss_rref!(Mt, 2 * size(A, 1), false)
   rows = Int[]
   for col in pivots
     idx = (col + 1) ÷ 2
@@ -1271,10 +1226,33 @@ function param_eval_matrix_at_point(
   return out
 end
 
+function scale_numeric_candidate(
+  u_r::Vector{Rational{BigInt}},
+  pb_maj::ParameterScalar,
+  fa_majs::Vector{ParameterScalar},
+  pt::Vector{Nemo.QQFieldElem},
+)
+  pb_pt = param_eval_at_point(pb_maj, pt)
+  u_scaled = Vector{ParameterScalar}(undef, length(u_r))
+  for k in eachindex(u_r)
+    if iszero(u_r[k]) || iszero(fa_majs[k]) || isnothing(pb_pt) || iszero(pb_pt)
+      u_scaled[k] = ParameterScalar(u_r[k])
+    else
+      fa_pt = param_eval_at_point(fa_majs[k], pt)
+      if !isnothing(fa_pt) && !iszero(fa_pt)
+        u_scaled[k] = ParameterScalar(u_r[k] * fa_pt / pb_pt) * (pb_maj / fa_majs[k])
+      else
+        u_scaled[k] = ParameterScalar(u_r[k])
+      end
+    end
+  end
+  return u_scaled
+end
+
 function exact_numeric_psd_search(
   Pb::AbstractMatrix{Complex{ParameterScalar}},
   Fa::Vector{Matrix{Complex{ParameterScalar}}},
-  ::Type{ParameterScalar};
+  ::Type{ParameterScalar},
   mode::Symbol=:minimal,
   cover_target::Union{Nothing,Matrix{Complex{ParameterScalar}}}=nothing,
   gauge_Q::Union{Nothing,Matrix{Float64}}=nothing,
@@ -1285,8 +1263,8 @@ function exact_numeric_psd_search(
     fill(Nemo.QQ(1), MAXIMUM_PARAMETERS),
     Nemo.QQFieldElem[Nemo.QQ(2 * k + 1, k + 2) for k in 1:MAXIMUM_PARAMETERS],
   )
-  pb_maj = exact_matrix_majorant(Pb, ParameterScalar)
-  fa_majs = ParameterScalar[exact_matrix_majorant(Fk, ParameterScalar) for Fk in Fa]
+  pb_maj = nothing
+  fa_majs = nothing
   for pt in pts
     Pb_r = param_eval_matrix_at_point(Pb, pt)
     isnothing(Pb_r) && continue
@@ -1301,33 +1279,19 @@ function exact_numeric_psd_search(
       push!(Fa_r, Fk_r)
     end
     ok_all || continue
-    W_r = if isnothing(cover_target)
-      nothing
-    else
-      param_eval_matrix_at_point(cover_target, pt)
-    end
-    u_r, _ = exact_numeric_psd_search(
-      Pb_r, Fa_r, Rational{BigInt}; mode=mode, cover_target=W_r
-    )
+    W_r = isnothing(cover_target) ? nothing : param_eval_matrix_at_point(cover_target, pt)
+    u_r, _ = exact_numeric_psd_search(Pb_r, Fa_r, Rational{BigInt}, mode, W_r)
     isnothing(u_r) && continue
     u_const = ParameterScalar[ParameterScalar(v) for v in u_r]
     if exact_is_psd_safe(exact_eval_pencil(Pb, Fa, u_const), ParameterScalar)
       return u_const, nothing
     end
+    if isnothing(pb_maj)
+      pb_maj = exact_matrix_majorant(Pb, ParameterScalar)
+      fa_majs = ParameterScalar[exact_matrix_majorant(Fk, ParameterScalar) for Fk in Fa]
+    end
     if !iszero(pb_maj)
-      u_scaled = ParameterScalar[]
-      for k in 1:d
-        if iszero(u_r[k]) || iszero(fa_majs[k])
-          push!(u_scaled, ParameterScalar(u_r[k]))
-        else
-          s_pt = param_eval_at_point(pb_maj / fa_majs[k], pt)
-          if !isnothing(s_pt) && !iszero(s_pt)
-            push!(u_scaled, ParameterScalar(u_r[k] / s_pt) * (pb_maj / fa_majs[k]))
-          else
-            push!(u_scaled, ParameterScalar(u_r[k]))
-          end
-        end
-      end
+      u_scaled = scale_numeric_candidate(u_r, pb_maj, fa_majs, pt)
       if exact_is_psd_safe(exact_eval_pencil(Pb, Fa, u_scaled), ParameterScalar)
         return u_scaled, nothing
       end

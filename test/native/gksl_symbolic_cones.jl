@@ -103,7 +103,6 @@ end
     c -> iszero(SQA.simplify(c - convert(SQA.CNum, -Δ - 2 * χ))),
     positivity_conditions(sym_red),
   )
-  @test GKSLNormalForm(HoriDeprit(), ()) == GKSLNormalForm()
 end
 
 @testset "Tight-ring Bareiss linear algebra and symbolic PSD search over ParameterScalar" begin
@@ -168,12 +167,12 @@ end
   # Symbolic exact_numeric_psd_search (constant lift and ratio-scaled lift)
   Pb_1 = CP[CP(PS(0)) CP(p1); CP(p1) CP(PS(0))]
   Fa_1 = [CP[CP(p1) CP(PS(0)); CP(PS(0)) CP(p1)]]
-  u_1, _ = FE.exact_numeric_psd_search(Pb_1, Fa_1, PS; mode=:minimal)
+  u_1, _ = FE.exact_numeric_psd_search(Pb_1, Fa_1, PS, :minimal)
   @test !isnothing(u_1) && FE.exact_is_psd(FE.exact_eval_pencil(Pb_1, Fa_1, u_1), PS)
 
   Pb_2 = CP[CP(-p1 * p1) CP(PS(0)); CP(PS(0)) CP(-p1 * p1)]
   Fa_2 = [CP[CP(p2) CP(PS(0)); CP(PS(0)) CP(p2)]]
-  u_2, _ = FE.exact_numeric_psd_search(Pb_2, Fa_2, PS; mode=:minimal)
+  u_2, _ = FE.exact_numeric_psd_search(Pb_2, Fa_2, PS, :minimal)
   @test !isnothing(u_2) && FE.exact_is_psd(FE.exact_eval_pencil(Pb_2, Fa_2, u_2), PS)
 end
 

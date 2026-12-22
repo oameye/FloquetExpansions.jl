@@ -184,12 +184,6 @@ struct GKSLNormalForm{
   assumptions::C
 end
 
-function GKSLNormalForm(
-  algorithm::A, negative::N
-) where {A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}}}
-  return GKSLNormalForm{A,N,Tuple{}}(algorithm, negative, ())
-end
-
 function GKSLNormalForm(;
   algorithm::ExpansionAlgorithm=HoriDeprit(), negative=(), assumptions=()
 )
