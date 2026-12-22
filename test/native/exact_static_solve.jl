@@ -239,3 +239,49 @@ end
   WGAW = W * G * A * W
   @test WGAW == Matrix(WGAW')
 end
+
+@testset "Rank-deficient active channels, singular gauge metric, PHASE_SITE deg-3, and Z_2 parity" begin
+  active_rd = Q[1 2; 0 0; 1 2; 0 0]
+  weights_rd = R[1 // 2, 3 // 4]
+  W_rd = Diagonal(Q.(weights_rd))
+  Y_ref = Q[1//3 1//5; 1//2 -1//7; -1//4 2//9; im//2 1//3]
+  target_rd = FE.hermitian_part(
+    active_rd * W_rd * Matrix(Y_ref') + Y_ref * W_rd * Matrix(active_rd')
+  )
+  dark_rd = FE.exact_dark_map(active_rd, I)
+  @test length(dark_rd.pivot_cols) == 1
+  Y_rd = FE.exact_tangent_lift(active_rd, weights_rd, dark_rd, target_rd, I)
+  @test active_rd * W_rd * Matrix(Y_rd') + Y_rd * W_rd * Matrix(active_rd') == target_rd
+
+  P_dup = Q[1 0; 0 0]
+  F_dup = [Q[0 0; 0 1], Q[0 0; 0 1]]
+  Γ_sing = R[1 1; 1 1]
+  sol_dup = FE.native_exact_static_solve(
+    P_dup, zeros(Q, 2, 2), zeros(Q, 2, 0), R[], F_dup, I, Γ_sing
+  )
+  @test FE.exact_is_psd(sol_dup.dark_residual, R)
+
+  alg_ph = FE.OperatorAlgebra{Q}([FE.phase_site(R)])
+  rep_ph = FE.AlgebraicLiouvilleRepresentation(alg_ph, 3)
+  FE.seed_degree_frame!(rep_ph, 3)
+  selected_ph = trues(length(rep_ph.frame))
+  gens_ph = FE.hermitian_generators(rep_ph, selected_ph)
+  @test length(gens_ph) == length(rep_ph.frame)
+  @test length(unique(g.terms for g in gens_ph)) == length(gens_ph)
+
+  alg_2 = FE.OperatorAlgebra{Q}([FE.boson_site(R), FE.boson_site(R)])
+  rep_2 = FE.AlgebraicLiouvilleRepresentation(alg_2, 2)
+  a1 = FE.algebra_operator(alg_2, [([0, 1, 0, 0], one(Q))])
+  a2 = FE.algebra_operator(alg_2, [([0, 0, 0, 1], one(Q))])
+  L0_2 = -im * (FE.left_action(a1' * a1 + a2' * a2) - FE.right_action(a1' * a1 + a2' * a2))
+  V_bs = -im * (FE.left_action(a1' * a2 + a2' * a1) - FE.right_action(a1' * a2 + a2' * a1))
+  FE.ensure_superoperator!(rep_2, L0_2)
+  FE.ensure_superoperator!(rep_2, V_bs)
+  charges, parities = FE.slot_invariant_symmetries(
+    rep_2, L0_2, V_bs, zeros(Q, 0, 0), zeros(Q, 0, 0)
+  )
+  @test length(charges) == 1
+  @test charges[1][1] == charges[1][2]
+  @test length(parities) == 1
+  @test parities[1] == [1, 1]
+end

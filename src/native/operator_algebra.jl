@@ -154,6 +154,10 @@ function site_adjoint(site::AlgebraSite, monomial::Tuple{Int,Int}, ::Type{T}) wh
   return site_product(site, (0, l), (k, 0), T)
 end
 
+function spin_site_product(left::NTuple{3,Int}, right::NTuple{3,Int}, ::Type{T}) where {T}
+  return spin_site_product(Dict{Tuple{Int,Int},Vector{Vector{BigInt}}}(), left, right, T)
+end
+
 function spin_site_product(
   cache::Dict{Tuple{Int,Int},Vector{Vector{BigInt}}},
   left::NTuple{3,Int},
@@ -333,6 +337,7 @@ function Base.zero(A::AlgebraOperator{T,R}) where {T,R}
 end
 Base.iszero(A::AlgebraOperator) = isempty(A.terms)
 Base.:(==)(A::AlgebraOperator, B::AlgebraOperator) = A.terms == B.terms
+Base.hash(A::AlgebraOperator, h::UInt) = hash(A.terms, h)
 
 function Base.:*(A::AlgebraOperator{T,R}, B::AlgebraOperator{T,R}) where {T,R}
   terms = Dict{Monomial,T}()
@@ -439,6 +444,7 @@ Base.:*(A::AlgebraSuperoperator, c::Number) = c * A
 Base.:-(A::AlgebraSuperoperator) = -1 * A
 Base.:-(A::AlgebraSuperoperator, B::AlgebraSuperoperator) = A + (-B)
 Base.:(==)(A::AlgebraSuperoperator, B::AlgebraSuperoperator) = A.terms == B.terms
+Base.hash(A::AlgebraSuperoperator, h::UInt) = hash(A.terms, h)
 Base.iszero(A::AlgebraSuperoperator) = isempty(A.terms)
 function Base.copy(A::AlgebraSuperoperator{T,R}) where {T,R}
   return AlgebraSuperoperator{T,R}(A.algebra, copy(A.terms))

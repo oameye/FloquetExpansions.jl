@@ -30,8 +30,11 @@ function native_gauge_family(
   representation::NativeRepresentation, directions::AbstractVector{D}, L0
 ) where {D}
   kept = D[]
+  seen = Set{D}()
   images = nothing
   for G in directions
+    G in seen && continue
+    push!(seen, G)
     comm = native_commutator(L0, G)
     iszero(comm) && continue
     img = native_kossakowski(representation, comm)
