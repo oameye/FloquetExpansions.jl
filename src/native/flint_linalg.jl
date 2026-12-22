@@ -499,3 +499,49 @@ end
 function flint_row_basis(A::AbstractMatrix{Complex{R}}) where {R<:Rational}
   return unique!(Int[(c + 1) ÷ 2 for c in flint_row_basis(realify_matrix(A))])
 end
+
+function embed_subvector(v::AbstractVector{T}, sub::Vector{Int}, n::Int) where {T}
+  out = exact_zeros(T, n)
+  out[sub] = v
+  return out
+end
+
+function embed_submatrix(M::AbstractMatrix{T}, sub::Vector{Int}, n::Int) where {T}
+  out = exact_zeros(T, n, n)
+  out[sub, sub] = M
+  return out
+end
+
+function embed_subcolumns(M::AbstractMatrix{T}, sub::Vector{Int}, n::Int) where {T}
+  out = exact_zeros(T, n, size(M, 2))
+  out[sub, :] = M
+  return out
+end
+
+function connected_components(visit_neighbors!::F, n::Int) where {F}
+  visited = falses(n)
+  components = Vector{Int}[]
+  queue = Int[]
+  for start in 1:n
+    visited[start] && continue
+    visited[start] = true
+    comp = Int[start]
+    empty!(queue)
+    push!(queue, start)
+    head = 1
+    while head <= length(queue)
+      u = queue[head]
+      head += 1
+      visit_neighbors!(u) do v
+        if !visited[v]
+          visited[v] = true
+          push!(comp, v)
+          push!(queue, v)
+        end
+      end
+    end
+    sort!(comp)
+    push!(components, comp)
+  end
+  return components
+end

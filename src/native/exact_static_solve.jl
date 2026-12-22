@@ -135,34 +135,13 @@ function exact_trace_product(A::AbstractMatrix{T}, B::AbstractMatrix{T}) where {
   return acc
 end
 
-function exact_ldl_connected_components(A::AbstractMatrix)
+function matrix_connected_components(A::AbstractMatrix)
   n = size(A, 1)
-  visited = falses(n)
-  components = Vector{Int}[]
-  queue = Int[]
-  for start in 1:n
-    visited[start] && continue
-    visited[start] = true
-    comp = Int[start]
-    empty!(queue)
-    push!(queue, start)
-    head = 1
-    while head <= length(queue)
-      u = queue[head]
-      head += 1
-      for v in 1:n
-        visited[v] && continue
-        if !iszero(A[u, v]) || !iszero(A[v, u])
-          visited[v] = true
-          push!(comp, v)
-          push!(queue, v)
-        end
-      end
+  return connected_components(n) do push_neighbor!, u
+    for v in 1:n
+      (!iszero(A[u, v]) || !iszero(A[v, u])) && push_neighbor!(v)
     end
-    sort!(comp)
-    push!(components, comp)
   end
-  return components
 end
 
 function ldl_backsolve_witness!(
@@ -271,7 +250,7 @@ end
 function exact_ldl_or_witness(A::AbstractMatrix{T}, ::Type{R}) where {T,R}
   n = size(A, 1)
   n == 0 && return :psd, exact_zeros(T, 0, 0), R[], exact_zeros(T, 0)
-  components = exact_ldl_connected_components(A)
+  components = matrix_connected_components(A)
   if length(components) == 1
     status, cols, weights, w = exact_ldl_dense_or_witness!(copy(Matrix{T}(A)), R)
     if status !== :psd
@@ -445,7 +424,7 @@ function exact_hermitian_lyapunov(
   if all(j -> all(i -> i == j || iszero(L[i, j]), 1:k), 1:k)
     return T[U[i, j] / (L[i, i] + conj(L[j, j])) for i in 1:k, j in 1:k]
   end
-  comps = exact_ldl_connected_components(L)
+  comps = matrix_connected_components(L)
   length(comps) == 1 && return exact_hermitian_lyapunov_dense(L, U, R)
   X = exact_zeros(T, k, k)
   for (ci, c1) in pairs(comps)
@@ -621,10 +600,11 @@ function exact_common_kernel_subspace(
     U = exact_mul(U, exact_columns(T, size(U, 2), ker))
   end
   (!any_nz || size(U, 2) == 0) && return exact_zeros(T, n, 0)
-  P_sub = hermitian_part(exact_mul(Matrix(U'), P, U))
+  U_final = U
+  P_sub = hermitian_part(exact_mul(Matrix(U_final'), P, U_final))
   lifted = exact_subspace_kernel_or_throw(
     P_sub,
-    v -> exact_mul(U, v),
+    v -> exact_mul(U_final, v),
     R,
     :common_kernel,
     "the gauge family cannot lift an indefinite common-kernel dark block",

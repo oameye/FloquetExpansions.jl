@@ -220,201 +220,6 @@ function add_scaled(
   return add_scaled_superoperator!(S, T(coordinate), G)
 end
 
-function monomial_site_weights(algebra::OperatorAlgebra, M::Monomial)
-  ns = length(algebra.sites)
-  w = Vector{Int}(undef, ns)
-  for (s, site) in pairs(algebra.sites)
-    off = algebra.offsets[s]
-    if site.kind == BOSON_SITE
-      w[s] = M[off + 1] - M[off + 2]
-    elseif site.kind == PHASE_SITE
-      w[s] = 0
-    elseif site.kind == SPIN_SITE
-      w[s] = M[off + 1] - M[off + 3]
-    else
-      a, b = M[off + 1], M[off + 2]
-      w[s] = (a == 0 && b == 0) ? 0 : (a - b)
-    end
-  end
-  return w
-end
-
-function monomial_site_parities(algebra::OperatorAlgebra, M::Monomial)
-  p = monomial_site_weights(algebra, M)
-  for (s, site) in pairs(algebra.sites)
-    if site.kind == PHASE_SITE
-      off = algebra.offsets[s]
-      p[s] = (M[off + 1] + M[off + 2]) & 1
-    else
-      p[s] = p[s] & 1
-    end
-  end
-  return p
-end
-
-function gf2_nullspace(rows::Vector{Vector{Int}}, ns::Int)
-  isempty(rows) && return Vector{Int}[[i == s ? 1 : 0 for i in 1:ns] for s in 1:ns]
-  F2 = Nemo.GF(2)
-  M = Nemo.zero_matrix(F2, length(rows), ns)
-  for (i, r) in pairs(rows), j in 1:ns
-    iszero(r[j] & 1) || (M[i, j] = one(F2))
-  end
-  rk, K = Nemo.nullspace(M)
-  return Vector{Int}[Int[iszero(K[i, c]) ? 0 : 1 for i in 1:ns] for c in 1:rk]
-end
-
-function u1_nullspace(rows::Vector{Vector{Rational{Int}}}, ns::Int)
-  isempty(rows) && return Vector{Int}[[i == s ? 1 : 0 for i in 1:ns] for s in 1:ns]
-  A = exact_zeros(Rational{Int}, length(rows), ns)
-  for (i, r) in pairs(rows)
-    A[i, :] = r
-  end
-  ker = exact_nullspace(A)
-  charges = Vector{Int}[]
-  for v in ker
-    den_lcm = 1
-    for x in v
-      den_lcm = lcm(den_lcm, denominator(x))
-    end
-    push!(charges, Int[Int(numerator(x * den_lcm)) for x in v])
-  end
-  return charges
-end
-
-function push_phase_u1_rows!(
-  u1_rows::Vector{Vector{Rational{Int}}}, algebra::OperatorAlgebra
-)
-  ns = length(algebra.sites)
-  for (s, site) in pairs(algebra.sites)
-    if site.kind == PHASE_SITE
-      r = exact_zeros(Rational{Int}, ns)
-      r[s] = one(Rational{Int})
-      push!(u1_rows, r)
-    end
-  end
-  return u1_rows
-end
-
-function collect_superoperator_symmetries!(
-  u1_rows::Union{Nothing,Vector{Vector{Rational{Int}}}},
-  z2_rows::Union{Nothing,Vector{Vector{Int}}},
-  algebra::OperatorAlgebra,
-  S::AlgebraSuperoperator,
-)
-  ns = length(algebra.sites)
-  for ((X, Y), c) in S.terms
-    iszero(c) && continue
-    if !isnothing(u1_rows)
-      w = monomial_site_weights(algebra, X) .+ monomial_site_weights(algebra, Y)
-      any(!iszero, w) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in w])
-    end
-    if !isnothing(z2_rows)
-      px = monomial_site_parities(algebra, X)
-      py = monomial_site_parities(algebra, Y)
-      p = Int[(px[s] + py[s]) & 1 for s in 1:ns]
-      any(!iszero, p) && push!(z2_rows, p)
-    end
-  end
-  return nothing
-end
-
-function infer_u1_charges(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
-  ns = length(algebra.sites)
-  ns == 0 && return Vector{Int}[]
-  rows = Vector{Rational{Int}}[]
-  push_phase_u1_rows!(rows, algebra)
-  collect_superoperator_symmetries!(rows, nothing, algebra, L0)
-  return u1_nullspace(rows, ns)
-end
-
-function infer_z2_parities(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
-  ns = length(algebra.sites)
-  ns == 0 && return Vector{Int}[]
-  rows = Vector{Int}[]
-  collect_superoperator_symmetries!(nothing, rows, algebra, L0)
-  return gf2_nullspace(rows, ns)
-end
-
-function monomial_charge_tuple(
-  algebra::OperatorAlgebra, charges::Vector{Vector{Int}}, M::Monomial
-)
-  w = monomial_site_weights(algebra, M)
-  return Int[sum(c[s] * w[s] for s in eachindex(w)) for c in charges]
-end
-
-function monomial_parity_tuple(
-  algebra::OperatorAlgebra, parities::Vector{Vector{Int}}, M::Monomial
-)
-  p = monomial_site_parities(algebra, M)
-  return Int[sum(c[s] * p[s] for s in eachindex(p)) & 1 for c in parities]
-end
-
-function monomial_symmetry_key(
-  algebra::OperatorAlgebra,
-  charges::Vector{Vector{Int}},
-  parities::Vector{Vector{Int}},
-  M::Monomial,
-)
-  return (
-    monomial_charge_tuple(algebra, charges, M), monomial_parity_tuple(algebra, parities, M)
-  )
-end
-
-function push_pair_symmetry_rows!(
-  u1_rows::Vector{Vector{Rational{Int}}},
-  z2_rows::Vector{Vector{Int}},
-  algebra::OperatorAlgebra,
-  m1::Monomial,
-  m2::Monomial,
-)
-  ns = length(algebra.sites)
-  w1 = monomial_site_weights(algebra, m1)
-  w2 = monomial_site_weights(algebra, m2)
-  dw = Int[w1[s] - w2[s] for s in 1:ns]
-  any(!iszero, dw) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in dw])
-  p1 = monomial_site_parities(algebra, m1)
-  p2 = monomial_site_parities(algebra, m2)
-  dp = Int[(p1[s] + p2[s]) & 1 for s in 1:ns]
-  any(!iszero, dp) && push!(z2_rows, dp)
-  return nothing
-end
-
-function slot_invariant_symmetries(
-  representation::AlgebraicLiouvilleRepresentation,
-  L0::AlgebraSuperoperator,
-  residual::AlgebraSuperoperator,
-  known::AbstractMatrix,
-  active::AbstractMatrix,
-  cover_target=nothing,
-)
-  algebra = representation.algebra
-  ns = length(algebra.sites)
-  ns == 0 && return Vector{Int}[], Vector{Int}[]
-  u1_rows = Vector{Rational{Int}}[]
-  z2_rows = Vector{Int}[]
-  push_phase_u1_rows!(u1_rows, algebra)
-  collect_superoperator_symmetries!(u1_rows, z2_rows, algebra, L0)
-  collect_superoperator_symmetries!(u1_rows, z2_rows, algebra, residual)
-  frame = representation.frame
-  for M in (known, cover_target)
-    isnothing(M) && continue
-    nM = min(size(M, 1), length(frame))
-    for j in 1:nM, i in 1:nM
-      iszero(M[i, j]) && continue
-      push_pair_symmetry_rows!(u1_rows, z2_rows, algebra, frame[i], frame[j])
-    end
-  end
-  nA = min(size(active, 1), length(frame))
-  for col in axes(active, 2)
-    nz = Int[i for i in 1:nA if !iszero(active[i, col])]
-    length(nz) <= 1 && continue
-    for i in nz[2:end]
-      push_pair_symmetry_rows!(u1_rows, z2_rows, algebra, frame[i], frame[nz[1]])
-    end
-  end
-  return u1_nullspace(u1_rows, ns), gf2_nullspace(z2_rows, ns)
-end
-
 function pad_square(M::AbstractMatrix{T}, n::Int) where {T}
   out = exact_zeros(T, n, n)
   m = size(M, 1)
@@ -523,22 +328,13 @@ function monomial_top_adjoint(algebra::OperatorAlgebra, M::Monomial)
 end
 
 function hermitian_generators(
-  representation::AlgebraicLiouvilleRepresentation{T,R},
-  selected::AbstractVector{Bool},
-  charges::Vector{Vector{Int}}=Vector{Int}[],
-  parities::Vector{Vector{Int}}=Vector{Int}[],
+  representation::AlgebraicLiouvilleRepresentation{T,R}, selected::AbstractVector{Bool}
 ) where {T,R}
   algebra = representation.algebra
   generators = AlgebraOperator{T,R}[]
   seen = Set{Monomial}()
-  filter_sym = !isempty(charges) || !isempty(parities)
   for (μ, F) in pairs(representation.frame)
     (F in seen || !selected[μ]) && continue
-    if filter_sym
-      c_ok = all(iszero, monomial_charge_tuple(algebra, charges, F))
-      p_ok = all(iszero, monomial_parity_tuple(algebra, parities, F))
-      (c_ok && p_ok) || continue
-    end
     X = frame_operator(representation, μ)
     Xd = adjoint(X)
     F_adj = monomial_top_adjoint(algebra, F)
@@ -551,32 +347,17 @@ function hermitian_generators(
 end
 
 function algebraic_gauge_directions(
-  representation::AlgebraicLiouvilleRepresentation{T,R},
-  gauge_degree::Int,
-  charges::Vector{Vector{Int}}=Vector{Int}[],
-  parities::Vector{Vector{Int}}=Vector{Int}[],
+  representation::AlgebraicLiouvilleRepresentation{T,R}, gauge_degree::Int
 ) where {T,R}
   algebra = representation.algebra
   seed_degree_frame!(representation, gauge_degree)
   selected = [monomial_degree(algebra, F) <= gauge_degree for F in representation.frame]
   small = findall(selected)
-  filter_sym = !isempty(charges) || !isempty(parities)
-  sym_keys = if filter_sym
-    [
-      monomial_symmetry_key(algebra, charges, parities, representation.frame[μ]) for
-      μ in small
-    ]
-  else
-    nothing
-  end
   directions = AlgebraSuperoperator{T,R}[]
-  for h in hermitian_generators(representation, selected, charges, parities)
+  for h in hermitian_generators(representation, selected)
     push!(directions, frame_hamiltonian_direction(representation, h))
   end
-  for (i, μ) in pairs(small), (j_off, ν) in pairs(small[i:end])
-    if !isnothing(sym_keys) && sym_keys[i] != sym_keys[i + j_off - 1]
-      continue
-    end
+  for (i, μ) in pairs(small), ν in small[i:end]
     if μ == ν
       push!(directions, frame_dissipator_unit(representation, μ, μ))
     else

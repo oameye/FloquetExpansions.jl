@@ -221,8 +221,6 @@ end
   @test FE.exact_is_psd(C0, R)
   H0 = FE.native_hamiltonian(rep, L0)
   @test FE.native_gksl(rep, H0, C0) == L0
-  charges = FE.infer_u1_charges(alg, L0)
-  @test length(charges) == 2
 end
 
 @testset "Exact tangent lift with non-unit-norm and non-orthogonal active channels" begin
@@ -240,7 +238,7 @@ end
   @test WGAW == Matrix(WGAW')
 end
 
-@testset "Rank-deficient active channels, singular gauge metric, PHASE_SITE deg-3, and Z_2 parity" begin
+@testset "Rank-deficient active channels, singular gauge metric, and PHASE_SITE deg-3" begin
   active_rd = Q[1 2; 0 0; 1 2; 0 0]
   weights_rd = R[1 // 2, 3 // 4]
   W_rd = Diagonal(Q.(weights_rd))
@@ -268,35 +266,6 @@ end
   gens_ph = FE.hermitian_generators(rep_ph, selected_ph)
   @test length(gens_ph) == length(rep_ph.frame)
   @test length(unique(g.terms for g in gens_ph)) == length(gens_ph)
-
-  alg_2 = FE.OperatorAlgebra{Q}([FE.boson_site(R), FE.boson_site(R)])
-  rep_2 = FE.AlgebraicLiouvilleRepresentation(alg_2, 2)
-  a1 = FE.algebra_operator(alg_2, [([0, 1, 0, 0], one(Q))])
-  a2 = FE.algebra_operator(alg_2, [([0, 0, 0, 1], one(Q))])
-  L0_2 = -im * (FE.left_action(a1' * a1 + a2' * a2) - FE.right_action(a1' * a1 + a2' * a2))
-  V_bs = -im * (FE.left_action(a1' * a2 + a2' * a1) - FE.right_action(a1' * a2 + a2' * a1))
-  FE.ensure_superoperator!(rep_2, L0_2)
-  FE.ensure_superoperator!(rep_2, V_bs)
-  charges, parities = FE.slot_invariant_symmetries(
-    rep_2, L0_2, V_bs, zeros(Q, 0, 0), zeros(Q, 0, 0)
-  )
-  @test length(charges) == 1
-  @test charges[1][1] == charges[1][2]
-  @test length(parities) == 1
-  @test parities[1] == [1, 1]
-
-  known_2 = zeros(Q, length(rep_2.frame), length(rep_2.frame))
-  known_2[1, 1] = one(Q)
-  active_2 = zeros(Q, length(rep_2.frame), 1)
-  active_2[1, 1] = one(Q)
-  active_2[2, 1] = one(Q)
-  c2, p2 = FE.slot_invariant_symmetries(rep_2, L0_2, V_bs, known_2, active_2, known_2)
-  @test !isempty(p2)
-  @test !isempty(FE.infer_z2_parities(alg_2, L0_2))
-  dirs_sym = FE.algebraic_gauge_directions(rep_2, 1, c2, p2)
-  @test !isempty(dirs_sym)
-  @test FE.native_gauge_metric(rep_2, dirs_sym) ==
-    transpose(FE.native_gauge_metric(rep_2, dirs_sym))
 end
 
 @testset "Borwein-Wolkowicz exposing face, rounding, face snapping, and pencil compression" begin
@@ -357,41 +326,10 @@ end
     real(FE.exact_quad_form(w_off, Q[0 1im 0; -1im 0 0; 0 0 1])) < 0
 end
 
-@testset "Dual oracle subframe helpers and Int128-to-BigInt superoperator widening" begin
-  alg = FE.OperatorAlgebra{Q}([FE.boson_site(R)])
-  rep = FE.AlgebraicLiouvilleRepresentation(alg, 2)
-  a = FE.algebra_operator(alg, [([0, 1], one(Q))])
-  L0 =
-    -im * (FE.left_action(a' * a) - FE.right_action(a' * a)) + FE.sandwich(a, a') -
-    (1 // 2) * FE.left_action(a' * a) - (1 // 2) * FE.right_action(a' * a)
-  FE.seed_degree_frame!(rep, 1)
-  n = length(rep.frame)
-  CV = zeros(Q, n, n)
-  CV[1, 1] = one(Q)
-  known = zeros(Q, n, n)
-  active = zeros(Q, n, 1)
-  active[1, 1] = one(Q)
-  sub = FE.dual_subframe_indices(CV, known, active)
-  @test sub == [1]
-  @test FE.embed_subvector(Q[3], sub, n)[1] == 3
-  @test FE.embed_submatrix(reshape(Q[2], 1, 1), sub, n)[1, 1] == 2
-  @test FE.embed_subcolumns(reshape(Q[5], 1, 1), sub, n)[1, 1] == 5
-
-  imgs, kept = FE.unpack_dual_images(
-    [R[1, 2, 3], R[0, 0, 0]], [(1, 1, false), (1, 2, false), (1, 2, true)], 2, Q
-  )
-  @test length(imgs) == 1 && length(kept) == 1
-  @test imgs[1] == Q[1 2 + 3im; 2 - 3im 0]
-
-  sol_sub = FE.ExactStaticSolution{Q,R}(
-    R[], reshape(Q[1], 1, 1), reshape(Q[1], 1, 1), reshape(Q[1], 1, 1), R[1], zeros(Q, 1, 0)
-  )
-  E_res = FE.frame_dissipator_unit(rep, 1, 1)
-  step = FE.finish_dual_step(
-    rep, L0, E_res, [1], sol_sub, CV, zero(L0), "unit-test", :unit_dual
-  )
-  @test step.method === :unit_dual
-  @test step.E == E_res
+@testset "Subframe embedding helpers and Int128-to-BigInt superoperator widening" begin
+  @test FE.embed_subvector(Q[3], [2], 3) == Q[0, 3, 0]
+  @test FE.embed_submatrix(reshape(Q[2], 1, 1), [2], 3)[2, 2] == 2
+  @test FE.embed_subcolumns(reshape(Q[5], 1, 1), [2], 3)[2, 1] == 5
 
   R128 = Rational{Int128}
   Q128 = Complex{R128}
