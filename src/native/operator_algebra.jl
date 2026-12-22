@@ -318,12 +318,16 @@ end
 
 Base.:*(c::Number, A::AlgebraOperator{T}) where {T} = scale_operator(T(c), A)
 
-function add_scaled!(terms::Dict{Monomial,T}, c::T, A::AlgebraOperator{T}) where {T}
+function add_scaled_terms!(terms::Dict{K,T}, c::T, src::Dict{K,T}) where {K,T}
   iszero(c) && return terms
-  for (k, v) in A.terms
+  for (k, v) in src
     accumulate!(terms, k, c * v)
   end
   return terms
+end
+
+function add_scaled!(terms::Dict{Monomial,T}, c::T, A::AlgebraOperator{T}) where {T}
+  return add_scaled_terms!(terms, c, A.terms)
 end
 
 function scale_operator(c::T, A::AlgebraOperator{T,R}) where {T,R}
@@ -369,16 +373,10 @@ end
 Base.one(A::AlgebraOperator) = algebra_identity(A.algebra)
 
 function add_sandwich!(
-  S::AlgebraSuperoperator{T,R}, A::AlgebraOperator{T,R}, B::AlgebraOperator{T,R}
-) where {T,R}
-  for (a, ca) in A.terms, (b, cb) in B.terms
-    accumulate!(S.terms, (a, b), ca * cb)
-  end
-  return S
-end
-
-function add_sandwich!(
-  S::AlgebraSuperoperator{T,R}, A::AlgebraOperator{T,R}, B::AlgebraOperator{T,R}, c::T
+  S::AlgebraSuperoperator{T,R},
+  A::AlgebraOperator{T,R},
+  B::AlgebraOperator{T,R},
+  c::T=one(T),
 ) where {T,R}
   iszero(c) && return S
   for (a, ca) in A.terms
@@ -413,10 +411,7 @@ right_action(A::AlgebraOperator) = sandwich(algebra_identity(A.algebra), A)
 function add_scaled_superoperator!(
   target::AlgebraSuperoperator{T,R}, scale::T, S::AlgebraSuperoperator{T,R}
 ) where {T,R}
-  iszero(scale) && return target
-  for (k, v) in S.terms
-    accumulate!(target.terms, k, scale * v)
-  end
+  add_scaled_terms!(target.terms, scale, S.terms)
   return target
 end
 

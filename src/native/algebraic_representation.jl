@@ -240,17 +240,13 @@ function monomial_site_weights(algebra::OperatorAlgebra, M::Monomial)
 end
 
 function monomial_site_parities(algebra::OperatorAlgebra, M::Monomial)
-  ns = length(algebra.sites)
-  p = Vector{Int}(undef, ns)
+  p = monomial_site_weights(algebra, M)
   for (s, site) in pairs(algebra.sites)
-    off = algebra.offsets[s]
-    if site.kind == BOSON_SITE || site.kind == PHASE_SITE
+    if site.kind == PHASE_SITE
+      off = algebra.offsets[s]
       p[s] = (M[off + 1] + M[off + 2]) & 1
-    elseif site.kind == SPIN_SITE
-      p[s] = (M[off + 1] + M[off + 3]) & 1
     else
-      a, b = M[off + 1], M[off + 2]
-      p[s] = (a == 0 && b == 0) ? 0 : ((a - b) & 1)
+      p[s] = p[s] & 1
     end
   end
   return p
@@ -258,46 +254,13 @@ end
 
 function gf2_nullspace(rows::Vector{Vector{Int}}, ns::Int)
   isempty(rows) && return Vector{Int}[[i == s ? 1 : 0 for i in 1:ns] for s in 1:ns]
-  m = length(rows)
-  M = zeros(Int, m, ns)
-  for (i, r) in pairs(rows)
-    M[i, :] = r
+  F2 = Nemo.GF(2)
+  M = Nemo.zero_matrix(F2, length(rows), ns)
+  for (i, r) in pairs(rows), j in 1:ns
+    iszero(r[j] & 1) || (M[i, j] = one(F2))
   end
-  pivots = Int[]
-  row = 1
-  for col in 1:ns
-    row > m && break
-    piv = findfirst(r -> M[r, col] == 1, row:m)
-    isnothing(piv) && continue
-    piv_r = row + piv - 1
-    if piv_r != row
-      for j in col:ns
-        M[row, j], M[piv_r, j] = M[piv_r, j], M[row, j]
-      end
-    end
-    for r in 1:m
-      r == row && continue
-      if M[r, col] == 1
-        for j in col:ns
-          M[r, j] = xor(M[r, j], M[row, j])
-        end
-      end
-    end
-    push!(pivots, col)
-    row += 1
-  end
-  piv_set = Set{Int}(pivots)
-  parities = Vector{Int}[]
-  for col in 1:ns
-    col in piv_set && continue
-    v = zeros(Int, ns)
-    v[col] = 1
-    for (r, pcol) in pairs(pivots)
-      v[pcol] = M[r, col]
-    end
-    push!(parities, v)
-  end
-  return parities
+  rk, K = Nemo.nullspace(M)
+  return Vector{Int}[Int[iszero(K[i, c]) ? 0 : 1 for i in 1:ns] for c in 1:rk]
 end
 
 function u1_nullspace(rows::Vector{Vector{Rational{Int}}}, ns::Int)

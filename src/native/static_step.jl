@@ -27,26 +27,16 @@ function native_gauge_family(
 ) where {D}
   kept = D[]
   seen = Set{D}()
-  images = nothing
+  images = Matrix{eltype(native_kossakowski(representation, L0))}[]
   for G in directions
     G in seen && continue
     push!(seen, G)
     comm = native_commutator(L0, G)
     iszero(comm) && continue
-    img = native_kossakowski(representation, comm)
     push!(kept, G)
-    if isnothing(images)
-      images = typeof(img)[img]
-    else
-      push!(images, img)
-    end
+    push!(images, native_kossakowski(representation, comm))
   end
-  final_images = if isnothing(images)
-    Matrix{eltype(native_kossakowski(representation, L0))}[]
-  else
-    images
-  end
-  return NativeGaugeFamily(kept, final_images, native_gauge_metric(representation, kept))
+  return NativeGaugeFamily(kept, images, native_gauge_metric(representation, kept))
 end
 
 function native_static_step(

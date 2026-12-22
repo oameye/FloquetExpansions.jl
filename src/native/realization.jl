@@ -23,6 +23,13 @@ function native_micromotion_harmonics(data::NativeExpansionData, ::HoriDeprit, N
   return [data.recurrence.kick[n + 1] for n in 1:N]
 end
 
+function widen_superoperator(
+  alg::OperatorAlgebra{T2,R2}, S::AlgebraSuperoperator
+) where {T2,R2}
+  terms = Dict{Tuple{Monomial,Monomial},T2}(k => T2(v) for (k, v) in S.terms)
+  return AlgebraSuperoperator{T2,R2}(alg, terms)
+end
+
 function widen_superoperator_bigint(
   S::AlgebraSuperoperator{Complex{Rational{Int128}},Rational{Int128}}
 )
@@ -31,9 +38,7 @@ function widen_superoperator_bigint(
   sites2 = AlgebraSite{R2}[
     AlgebraSite{R2}(s.kind, s.levels, R2[R2(h) for h in s.hilbert]) for s in S.algebra.sites
   ]
-  alg2 = OperatorAlgebra{T2}(sites2)
-  terms2 = Dict{Tuple{Monomial,Monomial},T2}(k => T2(v) for (k, v) in S.terms)
-  return AlgebraSuperoperator{T2,R2}(alg2, terms2)
+  return widen_superoperator(OperatorAlgebra{T2}(sites2), S)
 end
 
 function native_micromotion_harmonics(data::NativeExpansionData, ::BlochFeshbach, N::Int)
@@ -48,14 +53,9 @@ function native_micromotion_harmonics(data::NativeExpansionData, ::BlochFeshbach
     ) || rethrow()
     L0_big = widen_superoperator_bigint(L0)
     alg_big = L0_big.algebra
-    T2 = Complex{Rational{BigInt}}
-    R2 = Rational{BigInt}
     kick_big = [
-      Harmonics{AlgebraSuperoperator{T2,R2}}(
-        k => AlgebraSuperoperator{T2,R2}(
-          alg_big, Dict{Tuple{Monomial,Monomial},T2}(p => T2(v) for (p, v) in X.terms)
-        ) for (k, X) in h
-      ) for h in data.recurrence.kick
+      Harmonics{typeof(L0_big)}(k => widen_superoperator(alg_big, X) for (k, X) in h) for
+      h in data.recurrence.kick
     ]
     generator = kick_log(kick_big, one(L0_big), N)
     return [generator[n + 1] for n in 1:N]

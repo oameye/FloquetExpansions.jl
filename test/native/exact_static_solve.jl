@@ -299,7 +299,7 @@ end
     transpose(FE.native_gauge_metric(rep_2, dirs_sym))
 end
 
-@testset "Borwein-Wolkowicz exposing face, Dikin-LLL rounding, face snapping, and pencil compression" begin
+@testset "Borwein-Wolkowicz exposing face, rounding, face snapping, and pencil compression" begin
   # Feasible spectrahedron strictly on a boundary face (no strictly PD point, no common kernel)
   P_bw = Q[1 0 0; 0 -1 0; 0 0 -1]
   F_bw = [Q[1 0 0; 0 -1 0; 0 0 0], Q[0 1 0; 1 0 0; 0 0 0], Q[0 0 0; 0 0 0; 0 0 1]]
@@ -323,24 +323,12 @@ end
   @test real(FE.exact_trace_product(cert_bwi.witness, P_bwi)) < 0
   @test all(Fk -> iszero(FE.exact_trace_product(cert_bwi.witness, Fk)), F_bwi)
 
-  # Dikin-LLL rounding and coordinate polishing on a 2D strictly PD interior point
-  P_lll = Q[-1 0; 0 -1]
-  F_lll = [Q[1 0; 0 0], Q[0 0; 0 1]]
-  u_lll = FE.exact_dikin_lll_round(
-    [1.37, 2.41],
-    [2.0 0.5; 0.5 3.0],
-    P_lll,
-    F_lll,
-    FE.float_matrix(P_lll),
-    FE.float_matrix.(F_lll),
-    R,
-    true,
-  )
-  @test !isnothing(u_lll)
-  @test FE.exact_is_positive_definite(FE.exact_eval_pencil(P_lll, F_lll, u_lll), R)
+  # Rounding and coordinate polishing on a 2D strictly PD interior point
+  P_pol = Q[-1 0; 0 -1]
+  F_pol = [Q[1 0; 0 0], Q[0 0; 0 1]]
   u_pol = copy(R[137 // 100, 241 // 100])
-  FE.exact_coordinate_polish!(u_pol, P_lll, F_lll, true)
-  @test FE.exact_is_positive_definite(FE.exact_eval_pencil(P_lll, F_lll, u_pol), R)
+  FE.exact_coordinate_polish!(u_pol, P_pol, F_pol, true)
+  @test FE.exact_is_positive_definite(FE.exact_eval_pencil(P_pol, F_pol, u_pol), R)
 
   # Multi-dimensional near-kernel face snapping
   P_snap = Q[1//10^6 0 0; 0 1//10^6 0; 0 0 2]

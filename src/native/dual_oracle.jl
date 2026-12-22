@@ -17,25 +17,19 @@ end
 
 function embed_subvector(v::AbstractVector{T}, sub::Vector{Int}, n::Int) where {T}
   out = exact_zeros(T, n)
-  for (i, μ) in pairs(sub)
-    out[μ] = v[i]
-  end
+  out[sub] = v
   return out
 end
 
 function embed_submatrix(M::AbstractMatrix{T}, sub::Vector{Int}, n::Int) where {T}
   out = exact_zeros(T, n, n)
-  for (j, ν) in pairs(sub), (i, μ) in pairs(sub)
-    out[μ, ν] = M[i, j]
-  end
+  out[sub, sub] = M
   return out
 end
 
 function embed_subcolumns(M::AbstractMatrix{T}, sub::Vector{Int}, n::Int) where {T}
   out = exact_zeros(T, n, size(M, 2))
-  for j in axes(M, 2), (i, μ) in pairs(sub)
-    out[μ, j] = M[i, j]
-  end
+  out[sub, :] = M
   return out
 end
 
