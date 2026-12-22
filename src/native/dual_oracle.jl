@@ -15,24 +15,6 @@ function dual_subframe_indices(
   return sub
 end
 
-function embed_subvector(v::AbstractVector{T}, sub::Vector{Int}, n::Int) where {T}
-  out = exact_zeros(T, n)
-  out[sub] = v
-  return out
-end
-
-function embed_submatrix(M::AbstractMatrix{T}, sub::Vector{Int}, n::Int) where {T}
-  out = exact_zeros(T, n, n)
-  out[sub, sub] = M
-  return out
-end
-
-function embed_subcolumns(M::AbstractMatrix{T}, sub::Vector{Int}, n::Int) where {T}
-  out = exact_zeros(T, n, size(M, 2))
-  out[sub, :] = M
-  return out
-end
-
 function unpack_dual_images(
   null_vecs::Vector{Vector{R}}, cand_C::Vector{Tuple{Int,Int,Bool}}, m::Int, ::Type{T}
 ) where {T,R}

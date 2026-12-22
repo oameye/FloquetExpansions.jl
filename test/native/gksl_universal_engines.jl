@@ -243,3 +243,62 @@ end
   check_gksl_realization(res_td_bf)
   check_static_similarity(res_td, floquet_expansion(L_td, ω, t, VanVleck(), 5))
 end
+
+@testset "Symmetry inference and dual-oracle helpers" begin
+  R = Rational{BigInt}
+  Q = Complex{R}
+  alg_2 = FE.OperatorAlgebra{Q}([FE.boson_site(R), FE.boson_site(R)])
+  rep_2 = FE.AlgebraicLiouvilleRepresentation(alg_2, 2)
+  a1 = FE.algebra_operator(alg_2, [([0, 1, 0, 0], one(Q))])
+  a2 = FE.algebra_operator(alg_2, [([0, 0, 0, 1], one(Q))])
+  L0_2 = -im * (FE.left_action(a1' * a1 + a2' * a2) - FE.right_action(a1' * a1 + a2' * a2))
+  V_bs = -im * (FE.left_action(a1' * a2 + a2' * a1) - FE.right_action(a1' * a2 + a2' * a1))
+  FE.ensure_superoperator!(rep_2, L0_2)
+  FE.ensure_superoperator!(rep_2, V_bs)
+  @test length(FE.infer_u1_charges(alg_2, L0_2)) == 2
+  charges, parities = FE.slot_invariant_symmetries(
+    rep_2, L0_2, V_bs, zeros(Q, 0, 0), zeros(Q, 0, 0)
+  )
+  @test length(charges) == 1 && charges[1][1] == charges[1][2]
+  @test length(parities) == 1 && parities[1] == [1, 1]
+
+  known_2 = zeros(Q, length(rep_2.frame), length(rep_2.frame))
+  known_2[1, 1] = one(Q)
+  active_2 = zeros(Q, length(rep_2.frame), 1)
+  active_2[1, 1] = one(Q)
+  active_2[2, 1] = one(Q)
+  c2, p2 = FE.slot_invariant_symmetries(rep_2, L0_2, V_bs, known_2, active_2, known_2)
+  @test !isempty(p2) && !isempty(FE.infer_z2_parities(alg_2, L0_2))
+  dirs_sym = FE.algebraic_gauge_directions(rep_2, 1, c2, p2)
+  @test !isempty(dirs_sym)
+  @test FE.native_gauge_metric(rep_2, dirs_sym) ==
+    transpose(FE.native_gauge_metric(rep_2, dirs_sym))
+
+  alg = FE.OperatorAlgebra{Q}([FE.boson_site(R)])
+  rep = FE.AlgebraicLiouvilleRepresentation(alg, 2)
+  a = FE.algebra_operator(alg, [([0, 1], one(Q))])
+  L0 =
+    -im * (FE.left_action(a' * a) - FE.right_action(a' * a)) + FE.sandwich(a, a') -
+    (1 // 2) * FE.left_action(a' * a) - (1 // 2) * FE.right_action(a' * a)
+  FE.seed_degree_frame!(rep, 1)
+  n = length(rep.frame)
+  CV = zeros(Q, n, n)
+  CV[1, 1] = one(Q)
+  sub = FE.dual_subframe_indices(CV, zeros(Q, n, n), reshape(CV[:, 1], n, 1))
+  @test sub == [1]
+
+  imgs, kept = FE.unpack_dual_images(
+    [R[1, 2, 3], R[0, 0, 0]], [(1, 1, false), (1, 2, false), (1, 2, true)], 2, Q
+  )
+  @test length(imgs) == 1 && length(kept) == 1
+  @test imgs[1] == Q[1 2 + 3im; 2 - 3im 0]
+
+  sol_sub = FE.ExactStaticSolution{Q,R}(
+    R[], reshape(Q[1], 1, 1), reshape(Q[1], 1, 1), reshape(Q[1], 1, 1), R[1], zeros(Q, 1, 0)
+  )
+  E_res = FE.frame_dissipator_unit(rep, 1, 1)
+  step = FE.finish_dual_step(
+    rep, L0, E_res, [1], sol_sub, CV, zero(L0), "unit-test", :unit_dual
+  )
+  @test step.method === :unit_dual && step.E == E_res
+end

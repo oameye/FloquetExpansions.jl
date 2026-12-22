@@ -312,28 +312,14 @@ function prosen_build_block_from_cols(
     push!(adj[col], row)
     push!(adj[row], col)
   end
-  visited = falses(nb)
-  comps = ProsenComponent{T}[]
-  queue = Int[]
-  total_invs = 0
-  for start in 1:nb
-    visited[start] && continue
-    visited[start] = true
-    comp = Int[start]
-    empty!(queue)
-    push!(queue, start)
-    head = 1
-    while head <= length(queue)
-      u = queue[head]
-      head += 1
-      for v in adj[u]
-        visited[v] && continue
-        visited[v] = true
-        push!(comp, v)
-        push!(queue, v)
-      end
+  raw_comps = connected_components(nb) do push_neighbor!, u
+    for v in adj[u]
+      push_neighbor!(v)
     end
-    sort!(comp)
+  end
+  comps = ProsenComponent{T}[]
+  total_invs = 0
+  for comp in raw_comps
     mc = length(comp)
     pos = Dict{Int,Int}(idx => i for (i, idx) in pairs(comp))
     A_sub = exact_zeros(T, mc, mc)

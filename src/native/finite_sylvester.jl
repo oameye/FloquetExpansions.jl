@@ -317,7 +317,7 @@ end
 function exact_frobenius_rcf(A::Matrix{T}) where {T}
   n = size(A, 1)
   n <= 1 && return exact_frobenius_rcf_dense(A)
-  comps = exact_ldl_connected_components(A)
+  comps = matrix_connected_components(A)
   length(comps) == 1 && return exact_frobenius_rcf_dense(A)
   P = exact_zeros(T, n, n)
   Pinv = exact_zeros(T, n, n)
