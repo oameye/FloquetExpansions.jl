@@ -106,11 +106,7 @@ end
 function native_basis(
   data::NativeExpansionData, support::Vector{Int}, lift::CoefficientLift
 )
-  operators = [
-    lift_operator(
-      lift, algebra_operator(data.lowering.algebra, [(data.representation.frame[k], 1)])
-    ) for k in support
-  ]
+  operators = [lift_monomial!(lift, data.representation.frame[k]) for k in support]
   return SQA.JumpBasis(operators)
 end
 

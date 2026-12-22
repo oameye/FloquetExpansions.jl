@@ -474,7 +474,7 @@ function Base.:*(A::AlgebraSuperoperator{T,R}, B::AlgebraSuperoperator{T,R}) whe
   return AlgebraSuperoperator{T,R}(algebra, terms)
 end
 
-function superoperator_commutator(
+function native_commutator(
   A::AlgebraSuperoperator{T,R}, B::AlgebraSuperoperator{T,R}
 ) where {T,R}
   algebra = A.algebra
@@ -496,10 +496,4 @@ function superoperator_commutator(
     end
   end
   return AlgebraSuperoperator{T,R}(algebra, terms)
-end
-
-function native_commutator(
-  A::AlgebraSuperoperator{T,R}, B::AlgebraSuperoperator{T,R}
-) where {T,R}
-  return superoperator_commutator(A, B)
 end

@@ -4,6 +4,42 @@ function exact_zeros(::Type{T}, dims::Int...) where {T}
   return A
 end
 
+function exact_columns(::Type{T}, m::Int, cols::Vector{Vector{T}}) where {T}
+  M = exact_zeros(T, m, length(cols))
+  for (j, col) in pairs(cols)
+    M[:, j] = col
+  end
+  return M
+end
+
+function exact_select_independent_vectors(raw::Vector{Vector{T}}, target::Int) where {T}
+  target == 0 && return Vector{T}[]
+  selected = Vector{T}[]
+  pivots = Int[]
+  basis_rows = Vector{Vector{T}}()
+  for v in raw
+    length(selected) == target && break
+    w = copy(v)
+    for (p, brow) in zip(pivots, basis_rows)
+      f = w[p]
+      iszero(f) && continue
+      for i in eachindex(w)
+        w[i] -= f * brow[i]
+      end
+    end
+    p = findfirst(!iszero, w)
+    isnothing(p) && continue
+    inv_p = inv(w[p])
+    for i in eachindex(w)
+      w[i] *= inv_p
+    end
+    push!(pivots, p)
+    push!(basis_rows, w)
+    push!(selected, v)
+  end
+  return selected
+end
+
 function flint_from_zz(::Type{I}, z::Nemo.ZZRingElem) where {I<:Integer}
   return I === BigInt ? BigInt(z) : I(z)
 end
@@ -205,30 +241,7 @@ function flint_complex_null_columns(
     end
     raw[c] = vec_c
   end
-  selected = Vector{T}[]
-  pivots = Int[]
-  basis_rows = Vector{Vector{T}}()
-  for v in raw
-    length(selected) == target && break
-    w = copy(v)
-    for (p, brow) in zip(pivots, basis_rows)
-      f = w[p]
-      iszero(f) && continue
-      for i in eachindex(w)
-        w[i] -= f * brow[i]
-      end
-    end
-    p = findfirst(!iszero, w)
-    isnothing(p) && continue
-    inv_p = inv(w[p])
-    for i in eachindex(w)
-      w[i] *= inv_p
-    end
-    push!(pivots, p)
-    push!(basis_rows, w)
-    push!(selected, v)
-  end
-  return selected
+  return exact_select_independent_vectors(raw, target)
 end
 
 function exact_rref!(M::Matrix{T}, ncols::Int=size(M, 2)) where {T}
@@ -442,40 +455,19 @@ function flint_solve(
   return out
 end
 
-function exact_particular_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
+function exact_rref_solve_impl(
+  A::AbstractMatrix{T}, b::AbstractVector{T}, need_nullspace::Bool
+) where {T}
   m, n = size(A)
   length(b) == m || throw(DimensionMismatch("incompatible linear system"))
   if m == 0
-    return true, exact_zeros(T, n)
-  end
-  if n == 0
-    return all(iszero, b), T[]
-  end
-  flint_use_linear(T, m, n) && return flint_rref_solve(A, b; need_nullspace=false)[1:2]
-  M = Matrix{T}(undef, m, n + 1)
-  M[:, 1:n] = A
-  M[:, n + 1] = b
-  pivots = exact_rref!(M, n)
-  for i in (length(pivots) + 1):m
-    iszero(M[i, n + 1]) || return false, exact_zeros(T, n)
-  end
-  x = exact_zeros(T, n)
-  for (row, col) in pairs(pivots)
-    x[col] = M[row, n + 1]
-  end
-  return true, x
-end
-
-function exact_rref_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
-  m, n = size(A)
-  length(b) == m || throw(DimensionMismatch("incompatible linear system"))
-  if m == 0
-    return true, exact_zeros(T, n), Matrix{T}(LinearAlgebra.I, n, n)
+    Z_full = need_nullspace ? Matrix{T}(LinearAlgebra.I, n, n) : exact_zeros(T, n, 0)
+    return true, exact_zeros(T, n), Z_full
   end
   if n == 0
     return all(iszero, b), T[], exact_zeros(T, 0, 0)
   end
-  flint_use_linear(T, m, n) && return flint_rref_solve(A, b; need_nullspace=true)
+  flint_use_linear(T, m, n) && return flint_rref_solve(A, b, need_nullspace)
   M = Matrix{T}(undef, m, n + 1)
   M[:, 1:n] = A
   M[:, n + 1] = b
@@ -487,6 +479,7 @@ function exact_rref_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
   for (row, col) in pairs(pivots)
     x[col] = M[row, n + 1]
   end
+  need_nullspace || return true, x, exact_zeros(T, n, 0)
   is_pivot = falses(n)
   for col in pivots
     is_pivot[col] = true
@@ -503,8 +496,17 @@ function exact_rref_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
   return true, x, Z
 end
 
+function exact_particular_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
+  ok, x, _ = exact_rref_solve_impl(A, b, false)
+  return ok, x
+end
+
+function exact_rref_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
+  return exact_rref_solve_impl(A, b, true)
+end
+
 function flint_rref_solve(
-  A::AbstractMatrix{R}, b::AbstractVector{R}; need_nullspace::Bool=true
+  A::AbstractMatrix{R}, b::AbstractVector{R}, need_nullspace::Bool=true
 ) where {R<:Rational}
   m, n = size(A)
   nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :)) || !iszero(b[i])]
@@ -536,7 +538,7 @@ function flint_rref_solve(
 end
 
 function flint_rref_solve(
-  A::AbstractMatrix{Complex{R}}, b::AbstractVector{Complex{R}}; need_nullspace::Bool=true
+  A::AbstractMatrix{Complex{R}}, b::AbstractVector{Complex{R}}, need_nullspace::Bool=true
 ) where {R<:Rational}
   T = Complex{R}
   m, n = size(A)
@@ -562,11 +564,7 @@ function flint_rref_solve(
   need_nullspace || return true, x, exact_zeros(T, n, 0)
   r, N = Nemo.nullspace_right_rational(Zmat)
   cols = flint_complex_null_columns(N, r, n, R)
-  Z = exact_zeros(T, n, length(cols))
-  for (j, col) in pairs(cols)
-    Z[:, j] = col
-  end
-  return true, x, Z
+  return true, x, exact_columns(T, n, cols)
 end
 
 function exact_nullspace(A::AbstractMatrix{T}) where {T}

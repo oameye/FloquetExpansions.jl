@@ -200,9 +200,9 @@ end
     R[],
     [Q[0 0; 0 1]],
     I,
-    Matrix{R}(I, 1, 1);
-    mode=:cover,
-    cover_target=Q[0 0; 0 1],
+    Matrix{R}(I, 1, 1),
+    :cover,
+    Q[0 0; 0 1],
   )
   @test FE.exact_is_positive_definite(sol_cov.dark_residual, R)
 end
@@ -293,7 +293,7 @@ end
   c2, p2 = FE.slot_invariant_symmetries(rep_2, L0_2, V_bs, known_2, active_2, known_2)
   @test !isempty(p2)
   @test !isempty(FE.infer_z2_parities(alg_2, L0_2))
-  dirs_sym = FE.algebraic_gauge_directions(rep_2, 1, L0_2; charges=c2, parities=p2)
+  dirs_sym = FE.algebraic_gauge_directions(rep_2, 1, c2, p2)
   @test !isempty(dirs_sym)
   @test FE.native_gauge_metric(rep_2, dirs_sym) ==
     transpose(FE.native_gauge_metric(rep_2, dirs_sym))
@@ -303,7 +303,7 @@ end
   # Feasible spectrahedron strictly on a boundary face (no strictly PD point, no common kernel)
   P_bw = Q[1 0 0; 0 -1 0; 0 0 -1]
   F_bw = [Q[1 0 0; 0 -1 0; 0 0 0], Q[0 1 0; 1 0 0; 0 0 0], Q[0 0 0; 0 0 0; 0 0 1]]
-  u_bw, cert_bw = FE.exact_numeric_psd_search(P_bw, F_bw, R; mode=:minimal)
+  u_bw, cert_bw = FE.exact_numeric_psd_search(P_bw, F_bw, R, :minimal)
   @test isnothing(cert_bw)
   @test !isnothing(u_bw)
   @test u_bw[1] == -1 && u_bw[2] == 0 && u_bw[3] >= 1
@@ -316,7 +316,7 @@ end
     Q[0 1 0 0; 1 0 0 0; 0 0 0 0; 0 0 0 0],
     Q[0 0 0 0; 0 0 0 0; 0 0 1 0; 0 0 0 -1],
   ]
-  u_bwi, cert_bwi = FE.exact_numeric_psd_search(P_bwi, F_bwi, R; mode=:minimal)
+  u_bwi, cert_bwi = FE.exact_numeric_psd_search(P_bwi, F_bwi, R, :minimal)
   @test isnothing(u_bwi)
   @test cert_bwi isa FE.FarkasCertificate
   @test FE.exact_is_psd(cert_bwi.witness, R)
@@ -388,15 +388,6 @@ end
   @test FE.embed_subvector(Q[3], sub, n)[1] == 3
   @test FE.embed_submatrix(reshape(Q[2], 1, 1), sub, n)[1, 1] == 2
   @test FE.embed_subcolumns(reshape(Q[5], 1, 1), sub, n)[1, 1] == 5
-
-  active_ext = zeros(Q, n, 1)
-  active_ext[1, 1] = one(Q)
-  active_ext[2, 1] = one(Q)
-  enlarged, act_e, CV_e, kn_e = FE.active_tangent_enlargement(
-    rep, active_ext, R[1], [1], reshape(Q[1], 1, 1), reshape(Q[0], 1, 1)
-  )
-  @test enlarged == [1, 2]
-  @test size(act_e) == (2, 1) && size(CV_e) == (2, 2) && size(kn_e) == (2, 2)
 
   imgs, kept = FE.unpack_dual_images(
     [R[1, 2, 3], R[0, 0, 0]], [(1, 1, false), (1, 2, false), (1, 2, true)], 2, Q

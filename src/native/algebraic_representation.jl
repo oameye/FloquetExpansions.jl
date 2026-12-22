@@ -1,9 +1,3 @@
-struct NativeFrameError <: Exception
-  message::String
-end
-
-Base.showerror(io::IO, error::NativeFrameError) = print(io, error.message)
-
 struct AlgebraicLiouvilleRepresentation{T,R} <: NativeRepresentation
   algebra::OperatorAlgebra{T,R}
   frame::Vector{Monomial}
@@ -17,14 +11,6 @@ function AlgebraicLiouvilleRepresentation(
   return AlgebraicLiouvilleRepresentation{T,R}(
     algebra, Monomial[], Dict{Monomial,Int}(), gauge_degree
   )
-end
-
-function AlgebraicLiouvilleRepresentation(
-  algebra::OperatorAlgebra{T,R}, degree::Int, gauge_degree::Int
-) where {T,R}
-  frame = algebra_monomials(algebra, degree)
-  index = Dict{Monomial,Int}(m => k for (k, m) in pairs(frame))
-  return AlgebraicLiouvilleRepresentation{T,R}(algebra, frame, index, gauge_degree)
 end
 
 function site_monomials(site::AlgebraSite, degree::Int)
@@ -164,11 +150,8 @@ function frame_hamiltonian_direction(
   return -im * (left_action(H) - right_action(H))
 end
 
-function frame_dissipator_unit(
-  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
-) where {T,R}
-  F = frame_operator(representation, μ)
-  Gd = adjoint(frame_operator(representation, ν))
+function dissipator_unit(F::AlgebraOperator{T,R}, G::AlgebraOperator{T,R}) where {T,R}
+  Gd = adjoint(G)
   norm = Gd * F
   half = T(-1 // 2)
   S = sandwich(F, Gd)
@@ -177,16 +160,30 @@ function frame_dissipator_unit(
   return S
 end
 
-function frame_dissipator_pair(
-  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
-) where {T,R}
-  D1 = frame_dissipator_unit(representation, μ, ν)
-  D2 = frame_dissipator_unit(representation, ν, μ)
+function dissipator_pair(F::AlgebraOperator{T,R}, G::AlgebraOperator{T,R}) where {T,R}
+  D1 = dissipator_unit(F, G)
+  D2 = dissipator_unit(G, F)
   re_dir = copy(D1)
   add_scaled_superoperator!(re_dir, one(T), D2)
   im_dir = scale_superoperator(T(zero(R), one(R)), D1)
   add_scaled_superoperator!(im_dir, T(zero(R), -one(R)), D2)
   return re_dir, im_dir
+end
+
+function frame_dissipator_unit(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
+) where {T,R}
+  return dissipator_unit(
+    frame_operator(representation, μ), frame_operator(representation, ν)
+  )
+end
+
+function frame_dissipator_pair(
+  representation::AlgebraicLiouvilleRepresentation{T,R}, μ::Int, ν::Int
+) where {T,R}
+  return dissipator_pair(
+    frame_operator(representation, μ), frame_operator(representation, ν)
+  )
 end
 
 function native_gksl(
@@ -217,7 +214,7 @@ end
 
 native_matches(::AlgebraicLiouvilleRepresentation, A, B) = A == B
 
-function _add_scaled(
+function add_scaled(
   S::AlgebraSuperoperator{T,R}, coordinate, G::AlgebraSuperoperator{T,R}
 ) where {T,R}
   return add_scaled_superoperator!(S, T(coordinate), G)
@@ -321,22 +318,49 @@ function u1_nullspace(rows::Vector{Vector{Rational{Int}}}, ns::Int)
   return charges
 end
 
-function infer_u1_charges(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
+function push_phase_u1_rows!(
+  u1_rows::Vector{Vector{Rational{Int}}}, algebra::OperatorAlgebra
+)
   ns = length(algebra.sites)
-  ns == 0 && return Vector{Int}[]
-  rows = Vector{Rational{Int}}[]
   for (s, site) in pairs(algebra.sites)
     if site.kind == PHASE_SITE
       r = exact_zeros(Rational{Int}, ns)
       r[s] = one(Rational{Int})
-      push!(rows, r)
+      push!(u1_rows, r)
     end
   end
-  for ((X, Y), c) in L0.terms
+  return u1_rows
+end
+
+function collect_superoperator_symmetries!(
+  u1_rows::Union{Nothing,Vector{Vector{Rational{Int}}}},
+  z2_rows::Union{Nothing,Vector{Vector{Int}}},
+  algebra::OperatorAlgebra,
+  S::AlgebraSuperoperator,
+)
+  ns = length(algebra.sites)
+  for ((X, Y), c) in S.terms
     iszero(c) && continue
-    w = monomial_site_weights(algebra, X) .+ monomial_site_weights(algebra, Y)
-    any(!iszero, w) && push!(rows, Rational{Int}[Rational{Int}(x) for x in w])
+    if !isnothing(u1_rows)
+      w = monomial_site_weights(algebra, X) .+ monomial_site_weights(algebra, Y)
+      any(!iszero, w) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in w])
+    end
+    if !isnothing(z2_rows)
+      px = monomial_site_parities(algebra, X)
+      py = monomial_site_parities(algebra, Y)
+      p = Int[(px[s] + py[s]) & 1 for s in 1:ns]
+      any(!iszero, p) && push!(z2_rows, p)
+    end
   end
+  return nothing
+end
+
+function infer_u1_charges(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
+  ns = length(algebra.sites)
+  ns == 0 && return Vector{Int}[]
+  rows = Vector{Rational{Int}}[]
+  push_phase_u1_rows!(rows, algebra)
+  collect_superoperator_symmetries!(rows, nothing, algebra, L0)
   return u1_nullspace(rows, ns)
 end
 
@@ -344,13 +368,7 @@ function infer_z2_parities(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
   ns = length(algebra.sites)
   ns == 0 && return Vector{Int}[]
   rows = Vector{Int}[]
-  for ((X, Y), c) in L0.terms
-    iszero(c) && continue
-    px = monomial_site_parities(algebra, X)
-    py = monomial_site_parities(algebra, Y)
-    r = Int[(px[s] + py[s]) & 1 for s in 1:ns]
-    any(!iszero, r) && push!(rows, r)
-  end
+  collect_superoperator_symmetries!(nothing, rows, algebra, L0)
   return gf2_nullspace(rows, ns)
 end
 
@@ -379,6 +397,25 @@ function monomial_symmetry_key(
   )
 end
 
+function push_pair_symmetry_rows!(
+  u1_rows::Vector{Vector{Rational{Int}}},
+  z2_rows::Vector{Vector{Int}},
+  algebra::OperatorAlgebra,
+  m1::Monomial,
+  m2::Monomial,
+)
+  ns = length(algebra.sites)
+  w1 = monomial_site_weights(algebra, m1)
+  w2 = monomial_site_weights(algebra, m2)
+  dw = Int[w1[s] - w2[s] for s in 1:ns]
+  any(!iszero, dw) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in dw])
+  p1 = monomial_site_parities(algebra, m1)
+  p2 = monomial_site_parities(algebra, m2)
+  dp = Int[(p1[s] + p2[s]) & 1 for s in 1:ns]
+  any(!iszero, dp) && push!(z2_rows, dp)
+  return nothing
+end
+
 function slot_invariant_symmetries(
   representation::AlgebraicLiouvilleRepresentation,
   L0::AlgebraSuperoperator,
@@ -392,56 +429,58 @@ function slot_invariant_symmetries(
   ns == 0 && return Vector{Int}[], Vector{Int}[]
   u1_rows = Vector{Rational{Int}}[]
   z2_rows = Vector{Int}[]
-  for (s, site) in pairs(algebra.sites)
-    if site.kind == PHASE_SITE
-      r = exact_zeros(Rational{Int}, ns)
-      r[s] = one(Rational{Int})
-      push!(u1_rows, r)
-    end
-  end
-  for S in (L0, residual)
-    for ((X, Y), c) in S.terms
-      iszero(c) && continue
-      w = monomial_site_weights(algebra, X) .+ monomial_site_weights(algebra, Y)
-      any(!iszero, w) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in w])
-      px = monomial_site_parities(algebra, X)
-      py = monomial_site_parities(algebra, Y)
-      p = Int[(px[s] + py[s]) & 1 for s in 1:ns]
-      any(!iszero, p) && push!(z2_rows, p)
-    end
-  end
+  push_phase_u1_rows!(u1_rows, algebra)
+  collect_superoperator_symmetries!(u1_rows, z2_rows, algebra, L0)
+  collect_superoperator_symmetries!(u1_rows, z2_rows, algebra, residual)
   frame = representation.frame
   for M in (known, cover_target)
     isnothing(M) && continue
     nM = min(size(M, 1), length(frame))
     for j in 1:nM, i in 1:nM
       iszero(M[i, j]) && continue
-      wi = monomial_site_weights(algebra, frame[i])
-      wj = monomial_site_weights(algebra, frame[j])
-      dw = Int[wi[s] - wj[s] for s in 1:ns]
-      any(!iszero, dw) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in dw])
-      pi = monomial_site_parities(algebra, frame[i])
-      pj = monomial_site_parities(algebra, frame[j])
-      dp = Int[(pi[s] + pj[s]) & 1 for s in 1:ns]
-      any(!iszero, dp) && push!(z2_rows, dp)
+      push_pair_symmetry_rows!(u1_rows, z2_rows, algebra, frame[i], frame[j])
     end
   end
   nA = min(size(active, 1), length(frame))
   for col in axes(active, 2)
     nz = Int[i for i in 1:nA if !iszero(active[i, col])]
     length(nz) <= 1 && continue
-    w0 = monomial_site_weights(algebra, frame[nz[1]])
-    p0 = monomial_site_parities(algebra, frame[nz[1]])
     for i in nz[2:end]
-      wi = monomial_site_weights(algebra, frame[i])
-      dw = Int[wi[s] - w0[s] for s in 1:ns]
-      any(!iszero, dw) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in dw])
-      pi = monomial_site_parities(algebra, frame[i])
-      dp = Int[(pi[s] + p0[s]) & 1 for s in 1:ns]
-      any(!iszero, dp) && push!(z2_rows, dp)
+      push_pair_symmetry_rows!(u1_rows, z2_rows, algebra, frame[i], frame[nz[1]])
     end
   end
   return u1_nullspace(u1_rows, ns), gf2_nullspace(z2_rows, ns)
+end
+
+function pad_square(M::AbstractMatrix{T}, n::Int) where {T}
+  out = exact_zeros(T, n, n)
+  m = size(M, 1)
+  out[1:m, 1:m] = M
+  return out
+end
+
+function pad_rows(M::AbstractMatrix{T}, n::Int) where {T}
+  out = exact_zeros(T, n, size(M, 2))
+  m = size(M, 1)
+  out[1:m, :] = M
+  return out
+end
+
+function pad_slot_inputs(
+  known::AbstractMatrix{T}, active::AbstractMatrix{T}, cover_target, n::Int
+) where {T}
+  padded_known = size(known, 1) == n ? Matrix{T}(known) : pad_square(known, n)
+  padded_active = size(active, 1) == n ? Matrix{T}(active) : pad_rows(active, n)
+  padded_cover = if isnothing(cover_target)
+    nothing
+  elseif size(cover_target, 1) == n
+    Matrix{T}(cover_target)
+  elseif size(cover_target, 1) < n
+    pad_square(cover_target, n)
+  else
+    Matrix{T}(cover_target[1:n, 1:n])
+  end
+  return padded_known, padded_active, padded_cover
 end
 
 function native_slot_solve(
@@ -450,23 +489,17 @@ function native_slot_solve(
   known,
   active,
   weights,
-  family;
+  family,
   mode::Symbol=:minimal,
   cover_target=nothing,
 ) where {T,R}
   n = size(residual, 1)
   padded_images = Matrix{T}[
-    size(img, 1) == n ? img : _pad_square(img, n) for img in family.images
+    size(img, 1) == n ? img : pad_square(img, n) for img in family.images
   ]
-  padded_known = size(known, 1) == n ? known : _pad_square(known, n)
-  padded_active = size(active, 1) == n ? active : _pad_rows(active, n)
-  padded_cover = if isnothing(cover_target) || size(cover_target, 1) == n
-    cover_target
-  elseif size(cover_target, 1) < n
-    _pad_square(cover_target, n)
-  else
-    Matrix{T}(cover_target[1:n, 1:n])
-  end
+  padded_known, padded_active, padded_cover = pad_slot_inputs(
+    known, active, cover_target, n
+  )
   return native_exact_static_solve(
     residual,
     padded_known,
@@ -474,24 +507,10 @@ function native_slot_solve(
     R[real(weight) for weight in weights],
     padded_images,
     LinearAlgebra.I,
-    family.metric;
-    mode=mode,
-    cover_target=padded_cover,
+    family.metric,
+    mode,
+    padded_cover,
   )
-end
-
-function _pad_square(M::AbstractMatrix{T}, n::Int) where {T}
-  out = exact_zeros(T, n, n)
-  m = size(M, 1)
-  out[1:m, 1:m] = M
-  return out
-end
-
-function _pad_rows(M::AbstractMatrix{T}, n::Int) where {T}
-  out = exact_zeros(T, n, size(M, 2))
-  m = size(M, 1)
-  out[1:m, :] = M
-  return out
 end
 
 function native_gauge_metric(
@@ -542,7 +561,7 @@ end
 
 function hermitian_generators(
   representation::AlgebraicLiouvilleRepresentation{T,R},
-  selected::AbstractVector{Bool};
+  selected::AbstractVector{Bool},
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
@@ -571,7 +590,6 @@ end
 function algebraic_gauge_directions(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   gauge_degree::Int,
-  L0::Union{Nothing,AlgebraSuperoperator{T,R}}=nothing;
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
@@ -589,8 +607,7 @@ function algebraic_gauge_directions(
     nothing
   end
   directions = AlgebraSuperoperator{T,R}[]
-  for h in
-      hermitian_generators(representation, selected; charges=charges, parities=parities)
+  for h in hermitian_generators(representation, selected, charges, parities)
     push!(directions, frame_hamiltonian_direction(representation, h))
   end
   for (i, μ) in pairs(small), (j_off, ν) in pairs(small[i:end])
@@ -615,7 +632,7 @@ function native_gauge_families(representation::AlgebraicLiouvilleRepresentation,
   end
   return [
     native_gauge_family(
-      representation, algebraic_gauge_directions(representation, degree, L0), L0
+      representation, algebraic_gauge_directions(representation, degree), L0
     ) for degree in 1:max_deg
   ]
 end

@@ -255,7 +255,6 @@ mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
   H::Vector{O}
   channels::Vector{GradedChannel{T}}
   base_dimension::Int
-  last_order::Int
   methods::Vector{Symbol}
 end
 
@@ -270,15 +269,7 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
   rates = active_weights(slot.channels, indices)
   step = try
     native_order_step(
-      representation,
-      slot.families,
-      slot.L0,
-      Vhat,
-      known,
-      active,
-      rates,
-      order,
-      slot.last_order,
+      representation, slot.families, slot.L0, Vhat, known, active, rates, order
     )
   catch error
     if error isa NativePositivityError && error.failed_order == 0
@@ -400,7 +391,7 @@ function native_recurrence(
   N == 0 &&
     return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels, Symbol[])
   families = native_gauge_families(representation, L0)
-  slot = GKSLSlot(representation, families, L0, H, channels, dimension, N, Symbol[])
+  slot = GKSLSlot(representation, families, L0, H, channels, dimension, Symbol[])
   E, S, kick = floquet_recurrence(algorithm, L, N, slot)
   return NativeRecurrence(E, S, H, kick, channels, slot.methods)
 end

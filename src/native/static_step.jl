@@ -12,10 +12,6 @@ struct NativeStaticStep{X,O,S}
   method::Symbol
 end
 
-function NativeStaticStep(E::X, S::X, H::O, solution::Sol) where {X,O,Sol}
-  return NativeStaticStep{X,O,Sol}(E, S, H, solution, :primal_polynomial)
-end
-
 native_commutator(A, B) = A * B - B * A
 
 struct NativeGaugeFamily{D,I,M}
@@ -60,7 +56,7 @@ function native_static_step(
   residual,
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
-  weights::AbstractVector{<:Number};
+  weights::AbstractVector{<:Number},
   mode::Symbol=:minimal,
   cover_target=nothing,
 )
@@ -71,15 +67,15 @@ function native_static_step(
     known,
     active,
     weights,
-    family;
-    mode=mode,
-    cover_target=cover_target,
+    family,
+    mode,
+    cover_target,
   )
 
   S = zero(L0)
   for (coordinate, G) in zip(solution.coordinates, directions)
     iszero(coordinate) && continue
-    S = _add_scaled(S, coordinate, G)
+    S = add_scaled(S, coordinate, G)
   end
   E = residual + native_commutator(L0, S)
 
@@ -95,7 +91,7 @@ function native_static_step(
   return NativeStaticStep(E, S, H, solution, :primal_polynomial)
 end
 
-_add_scaled(S, coordinate, G) = S + coordinate * G
+add_scaled(S, coordinate, G) = S + coordinate * G
 
 function native_static_step(
   representation::NativeRepresentation,
@@ -105,18 +101,20 @@ function native_static_step(
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
+  mode::Symbol=:minimal,
+  cover_target=nothing,
 )
   for family in families[1:(end - 1)]
     try
       return native_static_step(
-        representation, family, L0, residual, known, active, weights
+        representation, family, L0, residual, known, active, weights, mode, cover_target
       )
     catch error
       error isa Union{NativePositivityError,ParameterSignError} || rethrow()
     end
   end
   return native_static_step(
-    representation, families[end], L0, residual, known, active, weights
+    representation, families[end], L0, residual, known, active, weights, mode, cover_target
   )
 end
 
@@ -129,7 +127,10 @@ function native_order_step(
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
   order::Int,
-  last_order::Int,
+  mode::Symbol=:minimal,
+  cover_target=nothing,
 )
-  return native_static_step(representation, families, L0, residual, known, active, weights)
+  return native_static_step(
+    representation, families, L0, residual, known, active, weights, mode, cover_target
+  )
 end
