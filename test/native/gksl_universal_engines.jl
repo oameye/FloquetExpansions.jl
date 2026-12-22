@@ -138,4 +138,65 @@ end
   res_dfs = floquet_expansion(L_dfs, ω, t, GKSLNormalForm(), 4)
   @test all(==(:finite_sylvester), res_dfs.completion.factorization.recurrence.methods)
   check_gksl_realization(res_dfs)
+
+  hw = R[1, 2, 3]
+  alg_w = FE.OperatorAlgebra{Q}([FE.level_site(hw)])
+  rep_w = FE.AlgebraicLiouvilleRepresentation(alg_w, 1)
+  FE.seed_degree_frame!(rep_w, 1)
+  e12 = FE.algebra_operator(alg_w, [([1, 2], one(Q))])
+  e11 = FE.algebra_operator(alg_w, [([1, 1], one(Q))])
+  L0_w =
+    -im * (FE.left_action(e11) - FE.right_action(e11)) + FE.sandwich(e12, e12') -
+    (1 // 2) * FE.left_action(e12' * e12) - (1 // 2) * FE.right_action(e12' * e12)
+  fam_w = FE.FiniteSylvesterFamily(rep_w, L0_w)
+  D_mat = FE.level_dissipator_matrix(fam_w.frame_mats[1], fam_w.frame_mats[2], hw)
+  D_op = FE.frame_dissipator_unit(rep_w, 1, 2)
+  @test D_mat == FE.level_superoperator_matrix(alg_w, D_op, 3)
+  M0_hp = FE.sylvester_hp_symmetrize(fam_w.M0, fam_w)
+  @test M0_hp == fam_w.M0
+end
+
+@testset "Shift-free graded Prosen, SpinSpace order 4, and time-dependent dissipator" begin
+  h_th = FockSpace(:thermal)
+  a_th = Destroy(h_th, :a)
+  H_th = (1 // 2) * a_th' * a_th + (1 // 5) * (a_th^4 + (a_th')^4) * cos(ω * t)
+  L_th =
+    hamiltonian_action(H_th) + (1 // 2) * dissipator(a_th) + (1 // 2) * dissipator(a_th')
+  data_th = FE.native_expansion_data(HoriDeprit(), harmonics(L_th, ω, t), 4, 1)
+  @test :prosen_quadratic in data_th.recurrence.methods
+  res_th = floquet_expansion(L_th, ω, t, GKSLNormalForm(), 5)
+  check_gksl_realization(res_th)
+
+  ph_h = PhaseSpace(:herm_jump)
+  xh = Position(ph_h, :x)
+  ph = Momentum(ph_h, :p)
+  H_hh = (1 // 2) * ph * ph + (1 // 2) * xh * xh + (1 // 5) * xh * xh * xh * xh * cos(ω * t)
+  L_hh = hamiltonian_action(H_hh) + (1 // 2) * dissipator(xh)
+  G_hh = harmonics(L_hh, ω, t)
+  low_hh = FE.SQALowering{Complex{Rational{BigInt}}}(G_hh)
+  L0_hh = FE.lower_liouvillian(low_hh, G_hh.components[0])
+  rep_hh = FE.AlgebraicLiouvilleRepresentation(low_hh.algebra, 1)
+  fam_hh = FE.try_build_prosen_family(rep_hh, L0_hh)
+  @test !isnothing(fam_hh)
+  @test !fam_hh.shifted
+  res_hh = floquet_expansion(L_hh, ω, t, GKSLNormalForm(), 5)
+  check_gksl_realization(res_hh)
+
+  sp = SpinSpace(:top)
+  jx = Spin(sp, :J, 1)
+  jz = Spin(sp, :J, 3)
+  H_top = (1 // 2) * jz + (1 // 3) * jz * jz + (1 // 4) * jx * cos(ω * t)
+  L_top = hamiltonian_action(H_top) + (1 // 5) * dissipator(jz)
+  res_top = floquet_expansion(L_top, ω, t, GKSLNormalForm(), 4)
+  check_gksl_realization(res_top)
+
+  h_td = FockSpace(:td_kerr)
+  a_td = Destroy(h_td, :a)
+  H_td =
+    (1 // 2) * a_td' * a_td +
+    (3 // 10) * a_td' * a_td * a_td' * a_td +
+    (2 // 5) * (a_td + a_td') * cos(ω * t)
+  L_td = hamiltonian_action(H_td) + (4 // 5 + (1 // 5) * cos(ω * t)) * dissipator(a_td)
+  res_td = floquet_expansion(L_td, ω, t, GKSLNormalForm(), 5)
+  check_gksl_realization(res_td)
 end

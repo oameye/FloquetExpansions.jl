@@ -18,6 +18,7 @@ struct FiniteSylvesterFamily{T,R}
   tri_perm::Vector{Int}
   conj_perm::Vector{Int}
   conj_scale::Vector{R}
+  hilbert_weights::Vector{R}
   trace_vec::Vector{T}
 end
 
@@ -97,14 +98,19 @@ function level_superoperator_matrix(
   return M
 end
 
-function level_dissipator_matrix(F::Matrix{T}, G::Matrix{T}) where {T}
+function level_dissipator_matrix(F::Matrix{T}, G::Matrix{T}, hw::Vector{R}) where {T,R}
   d = size(F, 1)
   D = d * d
   M = exact_zeros(T, D, D)
-  GdF = exact_mul(Matrix(G'), F)
+  Gd = exact_zeros(T, d, d)
+  for j in 1:d, i in 1:d
+    v = G[j, i]
+    iszero(v) || (Gd[i, j] = T(hw[j] / hw[i]) * conj(v))
+  end
+  GdF = exact_mul(Gd, F)
   half = T(1 // 2)
   for j1 in 1:d, i1 in 1:d
-    b = conj(G[i1, j1])
+    b = Gd[j1, i1]
     if !iszero(b)
       r0 = (i1 - 1) * d
       c0 = (j1 - 1) * d
@@ -359,7 +365,7 @@ function exact_maximal_cyclic_vector(A::Matrix{T}) where {T}
   return v, K, f
 end
 
-function exact_frobenius_rcf(A::Matrix{T}) where {T}
+function exact_frobenius_rcf_dense(A::Matrix{T}) where {T}
   n = size(A, 1)
   n == 0 &&
     return FrobeniusRCF{T}(exact_zeros(T, 0, 0), exact_zeros(T, 0, 0), Vector{T}[], Int[])
@@ -409,6 +415,34 @@ function exact_frobenius_rcf(A::Matrix{T}) where {T}
   end
   P = exact_columns(T, n, P_cols)
   Pinv = exact_solve(P, Matrix{T}(LinearAlgebra.I, n, n))
+  return FrobeniusRCF{T}(P, Pinv, factors, offsets)
+end
+
+function exact_frobenius_rcf(A::Matrix{T}) where {T}
+  n = size(A, 1)
+  n <= 1 && return exact_frobenius_rcf_dense(A)
+  comps = exact_ldl_connected_components(A)
+  length(comps) == 1 && return exact_frobenius_rcf_dense(A)
+  P = exact_zeros(T, n, n)
+  Pinv = exact_zeros(T, n, n)
+  factors = Vector{T}[]
+  offsets = Int[]
+  col_off = 0
+  for comp in comps
+    mc = length(comp)
+    sub_rcf = exact_frobenius_rcf_dense(Matrix{T}(A[comp, comp]))
+    for (f, off) in zip(sub_rcf.factors, sub_rcf.offsets)
+      push!(factors, f)
+      push!(offsets, col_off + off)
+    end
+    for j in 1:mc, i in 1:mc
+      v = sub_rcf.P[i, j]
+      iszero(v) || (P[comp[i], col_off + j] = v)
+      vi = sub_rcf.Pinv[i, j]
+      iszero(vi) || (Pinv[col_off + i, comp[j]] = vi)
+    end
+    col_off += mc
+  end
   return FrobeniusRCF{T}(P, Pinv, factors, offsets)
 end
 
@@ -494,17 +528,16 @@ function companion_sylvester_solve(f::Vector{T}, g::Vector{T}, R_blk::Matrix{T})
 end
 
 function rcf_exact_commutant(rcf::FrobeniusRCF{T}) where {T}
-  D = size(rcf.P, 1)
   nblk = length(rcf.factors)
   comm = Matrix{T}[]
   for a in 1:nblk, b in 1:nblk
     fa, fb = rcf.factors[a], rcf.factors[b]
     ma, nb = length(fa) - 1, length(fb) - 1
     oa, ob = rcf.offsets[a], rcf.offsets[b]
+    Pa = Matrix{T}(rcf.P[:, oa:(oa + ma - 1)])
+    Pinv_b = Matrix{T}(rcf.Pinv[ob:(ob + nb - 1), :])
     for Y in companion_sylvester_commutant(fa, fb)
-      C_tilde = exact_zeros(T, D, D)
-      C_tilde[oa:(oa + ma - 1), ob:(ob + nb - 1)] = Y
-      push!(comm, exact_mul(rcf.P, C_tilde, rcf.Pinv))
+      push!(comm, exact_mul(Pa, Y, Pinv_b))
     end
   end
   return comm
@@ -622,6 +655,7 @@ function FiniteSylvesterFamily(
     tri_perm,
     conj_perm,
     conj_scale,
+    hw,
     trace_vec,
   )
 end
@@ -666,7 +700,7 @@ function sylvester_hp_symmetrize(
   cs = family.conj_scale
   S_hp = exact_zeros(T, D, D)
   for j in 1:D, i in 1:D
-    S_hp[i, j] = (S[i, j] + (cs[i] / cs[j]) * conj(S[cp[i], cp[j]])) / 2
+    S_hp[i, j] = (S[i, j] + (cs[j] / cs[i]) * conj(S[cp[i], cp[j]])) / 2
   end
   return S_hp
 end
@@ -750,7 +784,9 @@ end
 function finite_sylvester_candidates(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   family::FiniteSylvesterFamily{T,R},
-  sub::Vector{Int},
+  sub::Vector{Int};
+  charges::Vector{Vector{Int}}=Vector{Int}[],
+  parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
   algebra = representation.algebra
   n = length(representation.frame)
@@ -759,10 +795,17 @@ function finite_sylvester_candidates(
   for μ in sub
     selected[μ] = true
   end
+  filter_sym = !isempty(charges) || !isempty(parities)
+  sym_keys = if filter_sym
+    [monomial_symmetry_key(algebra, charges, parities, representation.frame[μ]) for μ in sub]
+  else
+    nothing
+  end
   cand_H = AlgebraOperator{T,R}[]
   cand_C = Tuple{Int,Int,Bool}[]
   Y_mats = Matrix{T}[]
-  for h in hermitian_generators(representation, selected)
+  for h in
+      hermitian_generators(representation, selected; charges=charges, parities=parities)
     push!(cand_H, h)
     push!(cand_C, (0, 0, false))
     H_mat = exact_zeros(T, family.d, family.d)
@@ -773,15 +816,19 @@ function finite_sylvester_candidates(
     push!(Y_mats, level_hamiltonian_matrix(H_mat))
   end
   empty_H = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
+  hw = family.hilbert_weights
   for i in 1:m, j in i:m
+    if !isnothing(sym_keys) && sym_keys[i] != sym_keys[j]
+      continue
+    end
     μ, ν = sub[i], sub[j]
-    D1 = level_dissipator_matrix(family.frame_mats[μ], family.frame_mats[ν])
+    D1 = level_dissipator_matrix(family.frame_mats[μ], family.frame_mats[ν], hw)
     if i == j
       push!(cand_H, empty_H)
       push!(cand_C, (i, i, false))
       push!(Y_mats, D1)
     else
-      D2 = level_dissipator_matrix(family.frame_mats[ν], family.frame_mats[μ])
+      D2 = level_dissipator_matrix(family.frame_mats[ν], family.frame_mats[μ], hw)
       push!(cand_H, empty_H)
       push!(cand_C, (i, j, false))
       push!(Y_mats, D1 + D2)
@@ -824,11 +871,15 @@ function solve_sylvester_on_subframe(
   sub::Vector{Int};
   mode::Symbol=:minimal,
   cover_target=nothing,
+  charges::Vector{Vector{Int}}=Vector{Int}[],
+  parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
   algebra = representation.algebra
   n = length(representation.frame)
   m = length(sub)
-  cand_H, cand_C, Y_mats = finite_sylvester_candidates(representation, family, sub)
+  cand_H, cand_C, Y_mats = finite_sylvester_candidates(
+    representation, family, sub; charges=charges, parities=parities
+  )
   null = exact_nullspace(finite_sylvester_invariant_matrix(family, Y_mats))
   images, kept_null = unpack_dual_images(null, cand_C, m, T)
   target_sub = Matrix{T}(CV[sub, sub])
@@ -894,7 +945,17 @@ function native_static_step(
   else
     Matrix{T}(cover_target[1:n, 1:n])
   end
+  charges, parities = slot_invariant_symmetries(
+    representation, L0, residual, padded_known, padded_active, padded_cover
+  )
   small = dual_subframe_indices(CV, padded_known, padded_active)
+  if !isnothing(padded_cover)
+    extra = Int[
+      i for i in 1:n if
+      any(!iszero, view(padded_cover, i, :)) || any(!iszero, view(padded_cover, :, i))
+    ]
+    small = sort!(unique!(vcat(small, extra)))
+  end
   try
     return solve_sylvester_on_subframe(
       representation,
@@ -908,9 +969,11 @@ function native_static_step(
       small;
       mode=mode,
       cover_target=padded_cover,
+      charges=charges,
+      parities=parities,
     )
   catch error
-    error isa NativePositivityError || rethrow()
+    error isa Union{NativePositivityError,ParameterSignError} || rethrow()
     length(small) == n && rethrow()
     return solve_sylvester_on_subframe(
       representation,
@@ -924,6 +987,8 @@ function native_static_step(
       collect(1:n);
       mode=mode,
       cover_target=padded_cover,
+      charges=charges,
+      parities=parities,
     )
   end
 end

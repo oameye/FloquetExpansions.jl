@@ -401,7 +401,9 @@ function ensure_degree_family!(
         push!(kept, G)
         push!(images, native_kossakowski(representation, comm))
       end
-      return NativeGaugeFamily{D,I,M}(kept, images, native_gauge_metric(representation, kept))
+      return NativeGaugeFamily{D,I,M}(
+        kept, images, native_gauge_metric(representation, kept)
+      )
     end
     return native_gauge_family(representation, dirs, L0)
   end
@@ -471,7 +473,7 @@ function native_gauge_families(representation::AlgebraicLiouvilleRepresentation,
   return LazyPolynomialGaugeFamilies(
     max_deg,
     Dict{Tuple{Int,SymmetryKey},typeof(first_family)}(
-      (1, (charges, parities)) => first_family,
+      (1, (charges, parities)) => first_family
     ),
   )
 end
