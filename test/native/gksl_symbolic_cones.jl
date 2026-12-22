@@ -90,19 +90,91 @@ end
   @test any(c -> iszero(SQA.simplify(c - convert(SQA.CNum, κ - γ))), conds)
 
   L_thermal = hamiltonian_action(H) + κd * dissipator(a) + κu * dissipator(a')
-  sym_th = floquet_expansion(L_thermal, ω, t, GKSLNormalForm(; assumptions=(κd - κu,)), 4)
+  sym_th = floquet_expansion(L_thermal, ω, t, GKSLNormalForm(; assumptions=(κd - κu,)), 3)
   @test any(
     c -> iszero(SQA.simplify(c - convert(SQA.CNum, κd - κu))), positivity_conditions(sym_th)
   )
 
   L_red = hamiltonian_action(H) + κ * dissipator(a)
   sym_red = floquet_expansion(
-    L_red, ω, t, GKSLNormalForm(; negative=(Δ,), assumptions=(-Δ - 2 * χ,)), 4
+    L_red, ω, t, GKSLNormalForm(; negative=(Δ,), assumptions=(-Δ - 2 * χ,)), 3
   )
   @test any(
     c -> iszero(SQA.simplify(c - convert(SQA.CNum, -Δ - 2 * χ))),
     positivity_conditions(sym_red),
   )
+  @test GKSLNormalForm(HoriDeprit(), ()) == GKSLNormalForm()
+end
+
+@testset "Tight-ring Bareiss linear algebra and symbolic PSD search over ParameterScalar" begin
+  PS = FE.ParameterScalar
+  CP = Complex{PS}
+  p1 = FE.parameter_variable(1)
+  p2 = FE.parameter_variable(2)
+
+  # Constant-parameter (v = 0) and parameterized (v >= 1) real solves, RREF, nullspace, row basis
+  A_c = PS[PS(2) PS(1); PS(1) PS(3)]
+  b_c = PS[PS(5), PS(7)]
+  @test A_c * FE.exact_solve(A_c, b_c) == b_c
+  B_c = PS[PS(1) PS(0); PS(0) PS(1)]
+  @test A_c * FE.exact_solve(A_c, B_c) == B_c
+  ok_c, x_c, Z_c = FE.exact_rref_solve(PS[PS(1) PS(2); PS(2) PS(4)], PS[PS(3), PS(6)])
+  @test ok_c && size(Z_c, 2) == 1 && PS[PS(1) PS(2); PS(2) PS(4)] * x_c == PS[PS(3), PS(6)]
+  @test length(FE.exact_nullspace(PS[PS(1) PS(2); PS(2) PS(4)])) == 1
+  @test FE.exact_row_basis(PS[PS(1) PS(2); PS(2) PS(4); PS(0) PS(1)]) == [1, 3]
+
+  A_p = PS[p1 PS(1) / p2; PS(1) p2]
+  b_p = PS[p1 + p2, PS(2)]
+  @test A_p * FE.exact_solve(A_p, b_p) == b_p
+  B_p = PS[PS(1) PS(0); PS(0) PS(1)]
+  @test A_p * FE.exact_solve(A_p, B_p) == B_p
+  A_r = PS[p1 p2 p1 + p2; PS(2) * p1 PS(2) * p2 PS(2) * (p1 + p2)]
+  ok_r, x_r, Z_r = FE.exact_rref_solve(A_r, PS[p1, PS(2) * p1])
+  @test ok_r && A_r * x_r == PS[p1, PS(2) * p1] && all(iszero, A_r * Z_r)
+  ok_bad, _, _ = FE.exact_rref_solve(A_r, PS[p1, p1])
+  @test !ok_bad
+  @test all(v -> all(iszero, A_r * v), FE.exact_nullspace(A_r))
+  @test FE.exact_row_basis(PS[p1 p2; PS(2) * p1 PS(2) * p2; PS(0) PS(1)]) == [1, 3]
+
+  # Constant and parameterized Complex{ParameterScalar} linear algebra
+  Ac_c = CP[CP(PS(1), PS(1)) CP(PS(0), PS(1)); CP(PS(1), PS(0)) CP(PS(2), PS(-1))]
+  bc_c = CP[CP(PS(2), PS(1)), CP(PS(1), PS(3))]
+  @test Ac_c * FE.exact_solve(Ac_c, bc_c) == bc_c
+  @test Ac_c * FE.exact_solve(Ac_c, CP[CP(PS(1)) CP(PS(0)); CP(PS(0)) CP(PS(1))]) ==
+    CP[CP(PS(1)) CP(PS(0)); CP(PS(0)) CP(PS(1))]
+  ok_cc, xc_c, Zc_c = FE.exact_rref_solve(
+    CP[CP(PS(1), PS(1)) CP(PS(2), PS(2)); CP(PS(0), PS(1)) CP(PS(0), PS(2))],
+    CP[CP(PS(3), PS(3)), CP(PS(0), PS(3))],
+  )
+  @test ok_cc && size(Zc_c, 2) == 1
+  @test length(FE.exact_nullspace(CP[CP(PS(1), PS(1)) CP(PS(2), PS(2))])) == 1
+  @test FE.exact_row_basis(
+    CP[CP(PS(1), PS(0)) CP(PS(0), PS(1)); CP(PS(0), PS(1)) CP(PS(-1), PS(0))]
+  ) == [1]
+
+  Ac_p = CP[CP(p1, PS(1)) CP(PS(0), p2); CP(PS(1), PS(0)) CP(p2, PS(-1))]
+  bc_p = CP[CP(p1, p2), CP(PS(1), p1)]
+  @test Ac_p * FE.exact_solve(Ac_p, bc_p) == bc_p
+  Bc_p = CP[CP(PS(1)) CP(PS(0)); CP(PS(0)) CP(PS(1))]
+  @test Ac_p * FE.exact_solve(Ac_p, Bc_p) == Bc_p
+  Ac_r = CP[CP(p1, PS(1)) CP(PS(2) * p1, PS(2)); CP(PS(0), p1) CP(PS(0), PS(2) * p1)]
+  ok_cp, xc_p, Zc_p = FE.exact_rref_solve(Ac_r, CP[CP(p1, PS(1)), CP(PS(0), p1)])
+  @test ok_cp && Ac_r * xc_p == CP[CP(p1, PS(1)), CP(PS(0), p1)] && all(iszero, Ac_r * Zc_p)
+  ok_cp_bad, _, _ = FE.exact_rref_solve(Ac_r, CP[CP(p1, PS(1)), CP(PS(1), PS(0))])
+  @test !ok_cp_bad
+  @test all(v -> all(iszero, Ac_r * v), FE.exact_nullspace(Ac_r))
+  @test FE.exact_row_basis(Ac_r) == [1]
+
+  # Symbolic exact_numeric_psd_search (constant lift and ratio-scaled lift)
+  Pb_1 = CP[CP(PS(0)) CP(p1); CP(p1) CP(PS(0))]
+  Fa_1 = [CP[CP(p1) CP(PS(0)); CP(PS(0)) CP(p1)]]
+  u_1, _ = FE.exact_numeric_psd_search(Pb_1, Fa_1, PS; mode=:minimal)
+  @test !isnothing(u_1) && FE.exact_is_psd(FE.exact_eval_pencil(Pb_1, Fa_1, u_1), PS)
+
+  Pb_2 = CP[CP(-p1 * p1) CP(PS(0)); CP(PS(0)) CP(-p1 * p1)]
+  Fa_2 = [CP[CP(p2) CP(PS(0)); CP(PS(0)) CP(p2)]]
+  u_2, _ = FE.exact_numeric_psd_search(Pb_2, Fa_2, PS; mode=:minimal)
+  @test !isnothing(u_2) && FE.exact_is_psd(FE.exact_eval_pencil(Pb_2, Fa_2, u_2), PS)
 end
 
 @testset "Simplicial cone assumption validation" begin

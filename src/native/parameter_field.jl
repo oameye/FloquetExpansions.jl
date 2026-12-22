@@ -786,16 +786,18 @@ function param_to_rat(x::ParameterScalar)
          Rational{BigInt}(Nemo.constant_coefficient(denominator(x.value)))
 end
 
-function param_to_rat_matrix(A::AbstractMatrix{ParameterScalar})
-  return Rational{BigInt}[param_to_rat(A[i, j]) for i in axes(A, 1), j in axes(A, 2)]
+param_to_rat_scalar(x::ParameterScalar) = param_to_rat(x)
+function param_to_rat_scalar(z::Complex{ParameterScalar})
+  return Complex{Rational{BigInt}}(param_to_rat(real(z)), param_to_rat(imag(z)))
 end
 
-function param_to_rat_matrix(A::AbstractMatrix{Complex{ParameterScalar}})
-  return Complex{Rational{BigInt}}[
-    Complex{Rational{BigInt}}(param_to_rat(real(A[i, j])), param_to_rat(imag(A[i, j]))) for
-    i in axes(A, 1), j in axes(A, 2)
-  ]
+rat_to_param(x::Rational{BigInt}) = ParameterScalar(x)
+function rat_to_param(z::Complex{Rational{BigInt}})
+  return Complex{ParameterScalar}(ParameterScalar(real(z)), ParameterScalar(imag(z)))
 end
+
+param_to_rat_array(A::AbstractArray) = map(param_to_rat_scalar, A)
+rat_to_param_array(A::AbstractArray) = map(rat_to_param, A)
 
 function param_to_tight_zz_pair(x::ParameterScalar, vars::Vector{Int}, R_zz)
   iszero(x) && return zero(R_zz), one(R_zz)
@@ -827,6 +829,30 @@ function tight_zz_ratio_to_param(
   return ParameterScalar(p_qq // q_qq)
 end
 
+function param_clear_entry!(
+  nums::Vector{E},
+  dens::Vector{E},
+  idx::Int,
+  x::ParameterScalar,
+  vars::Vector{Int},
+  R_zz,
+  row_lcm::E,
+) where {E}
+  if iszero(x)
+    nums[idx] = zero(R_zz)
+    dens[idx] = one(R_zz)
+    return row_lcm
+  end
+  num, den = param_to_tight_zz_pair(x, vars, R_zz)
+  nums[idx] = num
+  dens[idx] = den
+  return isone(den) ? row_lcm : lcm(row_lcm, den)
+end
+
+function param_scale_entry(num::E, den::E, row_lcm::E) where {E}
+  return den == row_lcm ? num : num * Nemo.divexact(row_lcm, den)
+end
+
 function param_clear_rows_real(
   A::AbstractMatrix{ParameterScalar},
   B::Union{Nothing,AbstractVecOrMat{ParameterScalar}},
@@ -842,33 +868,14 @@ function param_clear_rows_real(
   for i in 1:m
     row_lcm = one(R_zz)
     for j in 1:n
-      v = A[i, j]
-      if iszero(v)
-        nums[j] = zero(R_zz)
-        dens[j] = one(R_zz)
-      else
-        num, den = param_to_tight_zz_pair(v, vars, R_zz)
-        nums[j] = num
-        dens[j] = den
-        isone(den) || (row_lcm = lcm(row_lcm, den))
-      end
+      row_lcm = param_clear_entry!(nums, dens, j, A[i, j], vars, R_zz, row_lcm)
     end
     for j in 1:nb
       v = B isa AbstractVector ? B[i] : B[i, j]
-      col = n + j
-      if iszero(v)
-        nums[col] = zero(R_zz)
-        dens[col] = one(R_zz)
-      else
-        num, den = param_to_tight_zz_pair(v, vars, R_zz)
-        nums[col] = num
-        dens[col] = den
-        isone(den) || (row_lcm = lcm(row_lcm, den))
-      end
+      row_lcm = param_clear_entry!(nums, dens, n + j, v, vars, R_zz, row_lcm)
     end
     for j in 1:(n + nb)
-      iszero(nums[j]) && continue
-      M[i, j] = dens[j] == row_lcm ? nums[j] : nums[j] * Nemo.divexact(row_lcm, dens[j])
+      iszero(nums[j]) || (M[i, j] = param_scale_entry(nums[j], dens[j], row_lcm))
     end
   end
   return M
@@ -892,65 +899,23 @@ function param_clear_rows_complex(
     row_lcm = one(R_zz)
     for j in 1:n
       v = A[i, j]
-      r, iv = real(v), imag(v)
-      if iszero(r)
-        re_nums[j] = zero(R_zz)
-        re_dens[j] = one(R_zz)
-      else
-        num, den = param_to_tight_zz_pair(r, vars, R_zz)
-        re_nums[j] = num
-        re_dens[j] = den
-        isone(den) || (row_lcm = lcm(row_lcm, den))
-      end
-      if iszero(iv)
-        im_nums[j] = zero(R_zz)
-        im_dens[j] = one(R_zz)
-      else
-        num, den = param_to_tight_zz_pair(iv, vars, R_zz)
-        im_nums[j] = num
-        im_dens[j] = den
-        isone(den) || (row_lcm = lcm(row_lcm, den))
-      end
+      row_lcm = param_clear_entry!(re_nums, re_dens, j, real(v), vars, R_zz, row_lcm)
+      row_lcm = param_clear_entry!(im_nums, im_dens, j, imag(v), vars, R_zz, row_lcm)
     end
     for j in 1:nb
       v = B isa AbstractVector ? B[i] : B[i, j]
       col = n + j
-      r, iv = real(v), imag(v)
-      if iszero(r)
-        re_nums[col] = zero(R_zz)
-        re_dens[col] = one(R_zz)
-      else
-        num, den = param_to_tight_zz_pair(r, vars, R_zz)
-        re_nums[col] = num
-        re_dens[col] = den
-        isone(den) || (row_lcm = lcm(row_lcm, den))
-      end
-      if iszero(iv)
-        im_nums[col] = zero(R_zz)
-        im_dens[col] = one(R_zz)
-      else
-        num, den = param_to_tight_zz_pair(iv, vars, R_zz)
-        im_nums[col] = num
-        im_dens[col] = den
-        isone(den) || (row_lcm = lcm(row_lcm, den))
-      end
+      row_lcm = param_clear_entry!(re_nums, re_dens, col, real(v), vars, R_zz, row_lcm)
+      row_lcm = param_clear_entry!(im_nums, im_dens, col, imag(v), vars, R_zz, row_lcm)
     end
     for j in 1:n
       if !iszero(re_nums[j])
-        zre = if re_dens[j] == row_lcm
-          re_nums[j]
-        else
-          re_nums[j] * Nemo.divexact(row_lcm, re_dens[j])
-        end
+        zre = param_scale_entry(re_nums[j], re_dens[j], row_lcm)
         M[2 * i - 1, 2 * j - 1] = zre
         M[2 * i, 2 * j] = zre
       end
       if !iszero(im_nums[j])
-        zim = if im_dens[j] == row_lcm
-          im_nums[j]
-        else
-          im_nums[j] * Nemo.divexact(row_lcm, im_dens[j])
-        end
+        zim = param_scale_entry(im_nums[j], im_dens[j], row_lcm)
         M[2 * i - 1, 2 * j] = -zim
         M[2 * i, 2 * j - 1] = zim
       end
@@ -958,18 +923,10 @@ function param_clear_rows_complex(
     for j in 1:nb
       col = n + j
       if !iszero(re_nums[col])
-        M[2 * i - 1, 2 * n + j] = if re_dens[col] == row_lcm
-          re_nums[col]
-        else
-          re_nums[col] * Nemo.divexact(row_lcm, re_dens[col])
-        end
+        M[2 * i - 1, 2 * n + j] = param_scale_entry(re_nums[col], re_dens[col], row_lcm)
       end
       if !iszero(im_nums[col])
-        M[2 * i, 2 * n + j] = if im_dens[col] == row_lcm
-          im_nums[col]
-        else
-          im_nums[col] * Nemo.divexact(row_lcm, im_dens[col])
-        end
+        M[2 * i, 2 * n + j] = param_scale_entry(im_nums[col], im_dens[col], row_lcm)
       end
     end
   end
@@ -1039,6 +996,27 @@ function zzmpoly_bareiss_rref!(M::Matrix{E}, ncols::Int) where {E}
   return pivots, prev_piv
 end
 
+function bareiss_real_nullspace(
+  M::Matrix{E}, pivots::Vector{Int}, det_piv::E, ncols::Int, vars::Vector{Int}
+) where {E}
+  is_pivot = falses(ncols)
+  for col in pivots
+    is_pivot[col] = true
+  end
+  kernel = Vector{ParameterScalar}[]
+  for free_col in 1:ncols
+    is_pivot[free_col] && continue
+    v = exact_zeros(ParameterScalar, ncols)
+    v[free_col] = one(ParameterScalar)
+    for (row, pcol) in pairs(pivots)
+      val = M[row, free_col]
+      iszero(val) || (v[pcol] = tight_zz_ratio_to_param(-val, det_piv, vars))
+    end
+    push!(kernel, v)
+  end
+  return kernel
+end
+
 function param_complex_null_from_real(raw::Vector{Vector{ParameterScalar}}, n::Int)
   T = Complex{ParameterScalar}
   target = length(raw) ÷ 2
@@ -1074,20 +1052,9 @@ function flint_solve(
   A::AbstractMatrix{ParameterScalar}, B::AbstractVecOrMat{ParameterScalar}
 )
   vars = param_active_vars(A, B)
-  if isempty(vars)
-    A_r = param_to_rat_matrix(A)
-    if B isa AbstractVector
-      b_r = Rational{BigInt}[param_to_rat(v) for v in B]
-      return ParameterScalar[ParameterScalar(v) for v in flint_solve(A_r, b_r)]
-    end
-    B_r = param_to_rat_matrix(B)
-    sol_r = flint_solve(A_r, B_r)
-    return ParameterScalar[
-      ParameterScalar(sol_r[i, j]) for i in axes(sol_r, 1), j in axes(sol_r, 2)
-    ]
-  end
+  isempty(vars) &&
+    return rat_to_param_array(flint_solve(param_to_rat_array(A), param_to_rat_array(B)))
   n = size(A, 1)
-  ncols = B isa AbstractVector ? 1 : size(B, 2)
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_real(A, B, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, n)
@@ -1095,11 +1062,9 @@ function flint_solve(
   if B isa AbstractVector
     return ParameterScalar[tight_zz_ratio_to_param(M[i, n + 1], det_piv, vars) for i in 1:n]
   end
-  out = Matrix{ParameterScalar}(undef, n, ncols)
-  for j in 1:ncols, i in 1:n
-    out[i, j] = tight_zz_ratio_to_param(M[i, n + j], det_piv, vars)
-  end
-  return out
+  return ParameterScalar[
+    tight_zz_ratio_to_param(M[i, n + j], det_piv, vars) for i in 1:n, j in axes(B, 2)
+  ]
 end
 
 function flint_solve(
@@ -1107,24 +1072,9 @@ function flint_solve(
 )
   T = Complex{ParameterScalar}
   vars = param_active_vars(A, B)
-  if isempty(vars)
-    A_r = param_to_rat_matrix(A)
-    if B isa AbstractVector
-      b_r = Complex{Rational{BigInt}}[
-        Complex{Rational{BigInt}}(param_to_rat(real(v)), param_to_rat(imag(v))) for v in B
-      ]
-      sol_r = flint_solve(A_r, b_r)
-      return T[T(ParameterScalar(real(v)), ParameterScalar(imag(v))) for v in sol_r]
-    end
-    B_r = param_to_rat_matrix(B)
-    sol_r = flint_solve(A_r, B_r)
-    return T[
-      T(ParameterScalar(real(sol_r[i, j])), ParameterScalar(imag(sol_r[i, j]))) for
-      i in axes(sol_r, 1), j in axes(sol_r, 2)
-    ]
-  end
+  isempty(vars) &&
+    return rat_to_param_array(flint_solve(param_to_rat_array(A), param_to_rat_array(B)))
   n = size(A, 1)
-  ncols = B isa AbstractVector ? 1 : size(B, 2)
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_complex(A, B, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, 2 * n)
@@ -1137,14 +1087,12 @@ function flint_solve(
       ) for i in 1:n
     ]
   end
-  out = Matrix{T}(undef, n, ncols)
-  for j in 1:ncols, i in 1:n
-    out[i, j] = T(
+  return T[
+    T(
       tight_zz_ratio_to_param(M[2 * i - 1, 2 * n + j], det_piv, vars),
       tight_zz_ratio_to_param(M[2 * i, 2 * n + j], det_piv, vars),
-    )
-  end
-  return out
+    ) for i in 1:n, j in axes(B, 2)
+  ]
 end
 
 function flint_rref_solve(
@@ -1162,25 +1110,19 @@ function flint_rref_solve(
     end
     return true, exact_zeros(ParameterScalar, n), Z_full
   end
-  Anz = A[nz_rows, :]
-  bnz = b[nz_rows]
+  Anz, bnz = A[nz_rows, :], b[nz_rows]
   vars = param_active_vars(Anz, bnz)
   if isempty(vars)
     ok, x_r, Z_r = flint_rref_solve(
-      param_to_rat_matrix(Anz),
-      Rational{BigInt}[param_to_rat(v) for v in bnz];
-      need_nullspace=need_nullspace,
+      param_to_rat_array(Anz), param_to_rat_array(bnz); need_nullspace=need_nullspace
     )
     ok || return false, exact_zeros(ParameterScalar, n), exact_zeros(ParameterScalar, n, 0)
-    x = ParameterScalar[ParameterScalar(v) for v in x_r]
-    Z = ParameterScalar[ParameterScalar(Z_r[i, j]) for i in axes(Z_r, 1), j in axes(Z_r, 2)]
-    return true, x, Z
+    return true, rat_to_param_array(x_r), rat_to_param_array(Z_r)
   end
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_real(Anz, bnz, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, n)
-  rows = length(nz_rows)
-  for i in (length(pivots) + 1):rows
+  for i in (length(pivots) + 1):length(nz_rows)
     iszero(M[i, n + 1]) ||
       return false, exact_zeros(ParameterScalar, n), exact_zeros(ParameterScalar, n, 0)
   end
@@ -1189,18 +1131,10 @@ function flint_rref_solve(
     x[col] = tight_zz_ratio_to_param(M[row, n + 1], det_piv, vars)
   end
   need_nullspace || return true, x, exact_zeros(ParameterScalar, n, 0)
-  is_pivot = falses(n)
-  for col in pivots
-    is_pivot[col] = true
-  end
-  free_cols = Int[col for col in 1:n if !is_pivot[col]]
-  Z = exact_zeros(ParameterScalar, n, length(free_cols))
-  for (k, free_col) in pairs(free_cols)
-    Z[free_col, k] = one(ParameterScalar)
-    for (row, pcol) in pairs(pivots)
-      v = M[row, free_col]
-      iszero(v) || (Z[pcol, k] = tight_zz_ratio_to_param(-v, det_piv, vars))
-    end
+  cols = bareiss_real_nullspace(M, pivots, det_piv, n, vars)
+  Z = exact_zeros(ParameterScalar, n, length(cols))
+  for (k, col) in pairs(cols)
+    Z[:, k] = col
   end
   return true, x, Z
 end
@@ -1217,29 +1151,19 @@ function flint_rref_solve(
     Z_full = need_nullspace ? Matrix{T}(LinearAlgebra.I, n, n) : exact_zeros(T, n, 0)
     return true, exact_zeros(T, n), Z_full
   end
-  Anz = A[nz_rows, :]
-  bnz = b[nz_rows]
+  Anz, bnz = A[nz_rows, :], b[nz_rows]
   vars = param_active_vars(Anz, bnz)
   if isempty(vars)
-    b_r = Complex{Rational{BigInt}}[
-      Complex{Rational{BigInt}}(param_to_rat(real(v)), param_to_rat(imag(v))) for v in bnz
-    ]
     ok, x_r, Z_r = flint_rref_solve(
-      param_to_rat_matrix(Anz), b_r; need_nullspace=need_nullspace
+      param_to_rat_array(Anz), param_to_rat_array(bnz); need_nullspace=need_nullspace
     )
     ok || return false, exact_zeros(T, n), exact_zeros(T, n, 0)
-    x = T[T(ParameterScalar(real(v)), ParameterScalar(imag(v))) for v in x_r]
-    Z = T[
-      T(ParameterScalar(real(Z_r[i, j])), ParameterScalar(imag(Z_r[i, j]))) for
-      i in axes(Z_r, 1), j in axes(Z_r, 2)
-    ]
-    return true, x, Z
+    return true, rat_to_param_array(x_r), rat_to_param_array(Z_r)
   end
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_complex(Anz, bnz, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, 2 * n)
-  rows = 2 * length(nz_rows)
-  for i in (length(pivots) + 1):rows
+  for i in (length(pivots) + 1):(2 * length(nz_rows))
     iszero(M[i, 2 * n + 1]) || return false, exact_zeros(T, n), exact_zeros(T, n, 0)
   end
   x_real = exact_zeros(ParameterScalar, 2 * n)
@@ -1248,21 +1172,7 @@ function flint_rref_solve(
   end
   x = T[T(x_real[2 * i - 1], x_real[2 * i]) for i in 1:n]
   need_nullspace || return true, x, exact_zeros(T, n, 0)
-  is_pivot = falses(2 * n)
-  for col in pivots
-    is_pivot[col] = true
-  end
-  raw = Vector{ParameterScalar}[]
-  for free_col in 1:(2 * n)
-    is_pivot[free_col] && continue
-    vec_r = exact_zeros(ParameterScalar, 2 * n)
-    vec_r[free_col] = one(ParameterScalar)
-    for (row, pcol) in pairs(pivots)
-      v = M[row, free_col]
-      iszero(v) || (vec_r[pcol] = tight_zz_ratio_to_param(-v, det_piv, vars))
-    end
-    push!(raw, vec_r)
-  end
+  raw = bareiss_real_nullspace(M, pivots, det_piv, 2 * n, vars)
   cols = param_complex_null_from_real(raw, n)
   Z = exact_zeros(T, n, length(cols))
   for (j, col) in pairs(cols)
@@ -1283,30 +1193,14 @@ function flint_nullspace(A::AbstractMatrix{ParameterScalar})
   Anz = A[nz_rows, :]
   vars = param_active_vars(Anz)
   if isempty(vars)
-    ker_r = flint_nullspace(param_to_rat_matrix(Anz))
     return Vector{ParameterScalar}[
-      ParameterScalar[ParameterScalar(v) for v in col] for col in ker_r
+      rat_to_param_array(col) for col in flint_nullspace(param_to_rat_array(Anz))
     ]
   end
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_real(Anz, nothing, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, n)
-  is_pivot = falses(n)
-  for col in pivots
-    is_pivot[col] = true
-  end
-  kernel = Vector{ParameterScalar}[]
-  for free_col in 1:n
-    is_pivot[free_col] && continue
-    v = exact_zeros(ParameterScalar, n)
-    v[free_col] = one(ParameterScalar)
-    for (row, pcol) in pairs(pivots)
-      val = M[row, free_col]
-      iszero(val) || (v[pcol] = tight_zz_ratio_to_param(-val, det_piv, vars))
-    end
-    push!(kernel, v)
-  end
-  return kernel
+  return bareiss_real_nullspace(M, pivots, det_piv, n, vars)
 end
 
 function flint_nullspace(A::AbstractMatrix{Complex{ParameterScalar}})
@@ -1319,37 +1213,20 @@ function flint_nullspace(A::AbstractMatrix{Complex{ParameterScalar}})
   Anz = A[nz_rows, :]
   vars = param_active_vars(Anz)
   if isempty(vars)
-    ker_r = flint_nullspace(param_to_rat_matrix(Anz))
     return Vector{T}[
-      T[T(ParameterScalar(real(v)), ParameterScalar(imag(v))) for v in col] for col in ker_r
+      rat_to_param_array(col) for col in flint_nullspace(param_to_rat_array(Anz))
     ]
   end
   R_zz = tight_zz_ring(length(vars))
   M = param_clear_rows_complex(Anz, nothing, vars, R_zz)
   pivots, det_piv = zzmpoly_bareiss_rref!(M, 2 * n)
-  is_pivot = falses(2 * n)
-  for col in pivots
-    is_pivot[col] = true
-  end
-  raw = Vector{ParameterScalar}[]
-  for free_col in 1:(2 * n)
-    is_pivot[free_col] && continue
-    vec_r = exact_zeros(ParameterScalar, 2 * n)
-    vec_r[free_col] = one(ParameterScalar)
-    for (row, pcol) in pairs(pivots)
-      val = M[row, free_col]
-      iszero(val) || (vec_r[pcol] = tight_zz_ratio_to_param(-val, det_piv, vars))
-    end
-    push!(raw, vec_r)
-  end
+  raw = bareiss_real_nullspace(M, pivots, det_piv, 2 * n, vars)
   return param_complex_null_from_real(raw, n)
 end
 
 function flint_row_basis(A::AbstractMatrix{ParameterScalar})
   vars = param_active_vars(A)
-  if isempty(vars)
-    return flint_row_basis(param_to_rat_matrix(A))
-  end
+  isempty(vars) && return flint_row_basis(param_to_rat_array(A))
   R_zz = tight_zz_ring(length(vars))
   Mt = param_clear_rows_real(Matrix{ParameterScalar}(transpose(A)), nothing, vars, R_zz)
   pivots, _ = zzmpoly_bareiss_rref!(Mt, size(A, 1))
@@ -1358,9 +1235,7 @@ end
 
 function flint_row_basis(A::AbstractMatrix{Complex{ParameterScalar}})
   vars = param_active_vars(A)
-  if isempty(vars)
-    return flint_row_basis(param_to_rat_matrix(A))
-  end
+  isempty(vars) && return flint_row_basis(param_to_rat_array(A))
   R_zz = tight_zz_ring(length(vars))
   Mt = param_clear_rows_complex(
     Matrix{Complex{ParameterScalar}}(transpose(A)), nothing, vars, R_zz
