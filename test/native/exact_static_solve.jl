@@ -224,3 +224,18 @@ end
   charges = FE.infer_u1_charges(alg, L0)
   @test length(charges) == 2
 end
+
+@testset "Exact tangent lift with non-unit-norm and non-orthogonal active channels" begin
+  active = Q[1 1; -2 0; 0 1; 0 0]
+  weights = R[3 // 5, 7 // 4]
+  W = Diagonal(Q.(weights))
+  Y_ref = Q[1//2 1//3; -1//4 im//2; 2//5 -1//7; 3//11 -2//9]
+  target = FE.hermitian_part(active * W * Matrix(Y_ref') + Y_ref * W * Matrix(active'))
+  dark = FE.exact_dark_map(active, I)
+  Y = FE.exact_tangent_lift(active, weights, dark, target, I)
+  @test active * W * Matrix(Y') + Y * W * Matrix(active') == target
+  G = Matrix(active') * active
+  A = dark.left_inverse * Y
+  WGAW = W * G * A * W
+  @test WGAW == Matrix(WGAW')
+end

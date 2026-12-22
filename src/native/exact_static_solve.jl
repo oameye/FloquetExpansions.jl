@@ -362,15 +362,15 @@ function exact_hermitian_basis(k::Int, ::Type{T}, ::Type{R}) where {T,R}
 end
 
 function exact_hermitian_lyapunov_dense(
-  H::AbstractMatrix{T}, U::AbstractMatrix{T}, ::Type{R}
+  L::AbstractMatrix{T}, U::AbstractMatrix{T}, ::Type{R}
 ) where {T,R}
-  k = size(H, 1)
+  k = size(L, 1)
   k == 0 && return exact_zeros(T, 0, 0)
-  k == 1 && return reshape(T[U[1, 1] / (2 * H[1, 1])], 1, 1)
-  if all(j -> all(i -> i == j || iszero(H[i, j]), 1:k), 1:k)
+  k == 1 && return reshape(T[U[1, 1] / (L[1, 1] + conj(L[1, 1]))], 1, 1)
+  if all(j -> all(i -> i == j || iszero(L[i, j]), 1:k), 1:k)
     X = exact_zeros(T, k, k)
     for j in 1:k, i in 1:k
-      X[i, j] = U[i, j] / (H[i, i] + H[j, j])
+      X[i, j] = U[i, j] / (L[i, i] + conj(L[j, j]))
     end
     return X
   end
@@ -394,8 +394,8 @@ function exact_hermitian_lyapunov_dense(
   pack!(b_sys, U)
   col_buf = exact_zeros(R, dim)
   for (col, E) in pairs(basis)
-    HE = exact_mul(H, E)
-    pack!(col_buf, HE + Matrix(HE'))
+    LE = exact_mul(L, E)
+    pack!(col_buf, LE + Matrix(LE'))
     A_sys[:, col] = col_buf
   end
   x = exact_solve(A_sys, b_sys)
@@ -410,24 +410,24 @@ function exact_hermitian_lyapunov_dense(
 end
 
 function exact_hermitian_lyapunov(
-  H::AbstractMatrix{T}, U::AbstractMatrix{T}, ::Type{R}
+  L::AbstractMatrix{T}, U::AbstractMatrix{T}, ::Type{R}
 ) where {T,R}
-  k = size(H, 1)
+  k = size(L, 1)
   k == 0 && return exact_zeros(T, 0, 0)
-  comps = exact_ldl_connected_components(H)
+  comps = exact_ldl_connected_components(L)
   if length(comps) == 1
-    return exact_hermitian_lyapunov_dense(H, U, R)
+    return exact_hermitian_lyapunov_dense(L, U, R)
   end
   X = exact_zeros(T, k, k)
   for (ci, c1) in pairs(comps)
-    H1 = Matrix{T}(H[c1, c1])
-    X11 = exact_hermitian_lyapunov_dense(H1, Matrix{T}(U[c1, c1]), R)
+    L1 = Matrix{T}(L[c1, c1])
+    X11 = exact_hermitian_lyapunov_dense(L1, Matrix{T}(U[c1, c1]), R)
     for (jj, j) in pairs(c1), (ii, i) in pairs(c1)
       X[i, j] = X11[ii, jj]
     end
     for cj in (ci + 1):length(comps)
       c2 = comps[cj]
-      H2 = Matrix{T}(H[c2, c2])
+      L2d = Matrix(Matrix{T}(L[c2, c2])')
       m1, m2 = length(c1), length(c2)
       S = exact_zeros(T, m1 * m2, m1 * m2)
       rhs = exact_zeros(T, m1 * m2)
@@ -435,10 +435,10 @@ function exact_hermitian_lyapunov(
         row = i + (j - 1) * m1
         rhs[row] = U[c1[i], c2[j]]
         for l in 1:m1
-          iszero(H1[i, l]) || (S[row, l + (j - 1) * m1] += H1[i, l])
+          iszero(L1[i, l]) || (S[row, l + (j - 1) * m1] += L1[i, l])
         end
         for l in 1:m2
-          iszero(H2[l, j]) || (S[row, i + (l - 1) * m1] += H2[l, j])
+          iszero(L2d[l, j]) || (S[row, i + (l - 1) * m1] += L2d[l, j])
         end
       end
       sol = exact_solve(S, rhs)
@@ -469,10 +469,12 @@ function exact_tangent_lift(
     W_diag[j, j] = T(weights[j])
     W_inv[j, j] = T(inv(weights[j]))
   end
-  G_mat = exact_mul(Matrix(active'), exact_metric_mul(metric, active))
-  H_lyap = hermitian_part(exact_mul(W_diag, G_mat, W_diag))
-  X_mat = exact_hermitian_lyapunov(H_lyap, U, R)
-  Y_bright = exact_mul(active, exact_mul(W_diag, X_mat))
+  G_mat = hermitian_part(exact_mul(Matrix(active'), exact_metric_mul(metric, active)))
+  L_lyap = exact_mul(G_mat, W_diag)
+  RHS = hermitian_part(exact_mul(G_mat, U, G_mat))
+  X_mat = exact_hermitian_lyapunov(L_lyap, RHS, R)
+  A_mat = exact_solve(G_mat, X_mat)
+  Y_bright = exact_mul(active, A_mat)
   Y_dark = exact_mul(
     dark.is_identity ? target : exact_mul(dark.projector, target),
     exact_mul(Matrix(C_map'), W_inv),
@@ -1435,11 +1437,12 @@ function exact_numeric_psd_search(
     if !isnothing(cert)
       A, rhs = exact_null_constraints(Pb, Fa, cert.obstructed, R)
       ok, du, W = exact_rref_solve(A, rhs)
-      if ok && size(W, 2) < d
+      if ok && (size(W, 2) < d || size(cert.obstructed, 2) > 0)
         Pb_sub = exact_eval_pencil(Pb, Fa, du)
-        if exact_is_psd(Pb_sub, R)
+        if mode === :minimal && exact_is_psd(Pb_sub, R)
           return du, nothing
         end
+        size(W, 2) == 0 && return exact_is_psd(Pb_sub, R) ? (du, nothing) : (nothing, cert)
         Fa_sub = Matrix{T}[]
         for col in axes(W, 2)
           M_c = exact_zeros(T, m, m)
@@ -1448,11 +1451,40 @@ function exact_numeric_psd_search(
           end
           push!(Fa_sub, hermitian_part(M_c))
         end
-        sub_u, sub_cert = exact_numeric_psd_search(
-          Pb_sub, Fa_sub, R; mode=mode, cover_target=cover_target
-        )
-        isnothing(sub_u) || return du + exact_mul(W, sub_u), nothing
-        return nothing, isnothing(sub_cert) ? cert : sub_cert
+        comp = exact_nullspace(Matrix(cert.obstructed'))
+        if isempty(comp)
+          return exact_is_psd(Pb_sub, R) ? (du, nothing) : (nothing, cert)
+        end
+        if length(comp) < m
+          Q = exact_zeros(T, m, length(comp))
+          for (j, v) in pairs(comp)
+            Q[:, j] = v
+          end
+          Qt = Matrix(Q')
+          Pb_red = hermitian_part(exact_mul(Qt, Pb_sub, Q))
+          Fa_red = Matrix{T}[hermitian_part(exact_mul(Qt, Fk, Q)) for Fk in Fa_sub]
+          W_red = if isnothing(cover_target)
+            nothing
+          else
+            hermitian_part(exact_mul(Qt, cover_target, Q))
+          end
+          sub_u, sub_cert = exact_numeric_psd_search(
+            Pb_red, Fa_red, R; mode=mode, cover_target=W_red
+          )
+          isnothing(sub_u) || return du + exact_mul(W, sub_u), nothing
+          if !isnothing(sub_cert)
+            W_lift = hermitian_part(exact_mul(Q, sub_cert.witness, Qt))
+            obs_lift = exact_mul(Q, sub_cert.obstructed)
+            return nothing, FarkasCertificate{T}(W_lift, obs_lift, sub_cert.stage)
+          end
+          return nothing, cert
+        elseif size(W, 2) < d
+          sub_u, sub_cert = exact_numeric_psd_search(
+            Pb_sub, Fa_sub, R; mode=mode, cover_target=cover_target
+          )
+          isnothing(sub_u) || return du + exact_mul(W, sub_u), nothing
+          return nothing, isnothing(sub_cert) ? cert : sub_cert
+        end
       end
     end
     return nothing, cert
