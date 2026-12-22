@@ -279,14 +279,6 @@ function upoly_apply_vec(A::Matrix{T}, p::Vector{T}, v::Vector{T}) where {T}
   return out
 end
 
-function exact_columns(::Type{T}, m::Int, cols::Vector{Vector{T}}) where {T}
-  M = exact_zeros(T, m, length(cols))
-  for (j, col) in pairs(cols)
-    M[:, j] = col
-  end
-  return M
-end
-
 function cyclic_krylov(A::Matrix{T}, v::Vector{T}) where {T}
   n = size(A, 1)
   cols = Vector{T}[]
@@ -404,12 +396,10 @@ function exact_frobenius_rcf_dense(A::Matrix{T}) where {T}
     U_basis = exact_nullspace(Phi)
     U_mat = exact_columns(T, m, U_basis)
     AU = exact_mul(A_cur, U_mat)
-    A_next = exact_zeros(T, length(U_basis), length(U_basis))
-    for j in eachindex(U_basis)
-      ok_j, sol_j = exact_particular_solve(U_mat, AU[:, j])
-      ok_j || throw(ArgumentError("Frobenius RCF invariant complement failed"))
-      A_next[:, j] = sol_j
-    end
+    piv = exact_row_basis(U_mat)
+    length(piv) == length(U_basis) ||
+      throw(ArgumentError("Frobenius RCF invariant complement failed"))
+    A_next = exact_solve(Matrix{T}(U_mat[piv, :]), Matrix{T}(AU[piv, :]))
     B_embed = exact_mul(B_embed, U_mat)
     A_cur = A_next
   end
@@ -552,10 +542,13 @@ function sylvester_solve_rcf(rcf::FrobeniusRCF{T}, ΔM::Matrix{T}) where {T}
     fa, fb = rcf.factors[a], rcf.factors[b]
     ma, nb = length(fa) - 1, length(fb) - 1
     oa, ob = rcf.offsets[a], rcf.offsets[b]
-    R_blk = Matrix{T}(R_tilde[oa:(oa + ma - 1), ob:(ob + nb - 1)])
+    rows_a = oa:(oa + ma - 1)
+    cols_b = ob:(ob + nb - 1)
+    all(iszero, view(R_tilde, rows_a, cols_b)) && continue
+    R_blk = Matrix{T}(R_tilde[rows_a, cols_b])
     Y = companion_sylvester_solve(fa, fb, R_blk)
     isnothing(Y) && return nothing
-    X_tilde[oa:(oa + ma - 1), ob:(ob + nb - 1)] = Y
+    X_tilde[rows_a, cols_b] = Y
   end
   return exact_mul(rcf.P, X_tilde, rcf.Pinv)
 end
@@ -784,7 +777,7 @@ end
 function finite_sylvester_candidates(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   family::FiniteSylvesterFamily{T,R},
-  sub::Vector{Int};
+  sub::Vector{Int},
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
@@ -804,14 +797,15 @@ function finite_sylvester_candidates(
   cand_H = AlgebraOperator{T,R}[]
   cand_C = Tuple{Int,Int,Bool}[]
   Y_mats = Matrix{T}[]
-  for h in
-      hermitian_generators(representation, selected; charges=charges, parities=parities)
+  for h in hermitian_generators(representation, selected, charges, parities)
     push!(cand_H, h)
     push!(cand_C, (0, 0, false))
     H_mat = exact_zeros(T, family.d, family.d)
     for (mon, c) in h.terms
       iszero(c) && continue
-      H_mat += c * level_monomial_matrix(algebra, mon)
+      idx = get(representation.index, mon, 0)
+      M_mon = idx > 0 ? family.frame_mats[idx] : level_monomial_matrix(algebra, mon)
+      exact_axpy!(H_mat, c, M_mon)
     end
     push!(Y_mats, level_hamiltonian_matrix(H_mat))
   end
@@ -847,11 +841,7 @@ function finite_sylvester_invariant_matrix(
   ny = length(Y_mats)
   M = exact_zeros(R, 2 * nc, ny)
   for (j, Y) in pairs(Y_mats), (i, entries) in pairs(family.commutant_entries)
-    val = zero(T)
-    for (a, b, x) in entries
-      y = Y[b, a]
-      iszero(y) || (val += x * y)
-    end
+    val = exact_trace_product(entries, Y)
     iszero(val) && continue
     M[2 * i - 1, j] = real(val)
     M[2 * i, j] = imag(val)
@@ -868,44 +858,30 @@ function solve_sylvester_on_subframe(
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
-  sub::Vector{Int};
+  sub::Vector{Int},
   mode::Symbol=:minimal,
   cover_target=nothing,
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
-  algebra = representation.algebra
-  n = length(representation.frame)
-  m = length(sub)
   cand_H, cand_C, Y_mats = finite_sylvester_candidates(
-    representation, family, sub; charges=charges, parities=parities
+    representation, family, sub, charges, parities
   )
   null = exact_nullspace(finite_sylvester_invariant_matrix(family, Y_mats))
-  images, kept_null = unpack_dual_images(null, cand_C, m, T)
-  target_sub = Matrix{T}(CV[sub, sub])
-  known_sub = Matrix{T}(known[sub, sub])
-  active_sub = Matrix{T}(active[sub, :])
-  cover_sub = isnothing(cover_target) ? nothing : Matrix{T}(cover_target[sub, sub])
-  p = length(images)
-  sub_solution = native_exact_static_solve(
-    target_sub,
-    known_sub,
-    active_sub,
-    R[real(w) for w in weights],
-    images,
-    LinearAlgebra.I,
-    Matrix{R}(LinearAlgebra.I, p, p);
-    mode=mode,
-    cover_target=cover_sub,
+  sub_solution, full_coefficient, defect = solve_dual_defect(
+    representation,
+    CV,
+    known,
+    active,
+    weights,
+    sub,
+    cand_H,
+    cand_C,
+    null,
+    mode,
+    cover_target,
   )
-  H_defect = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
-  for (coordinate, x) in zip(sub_solution.coordinates, kept_null), k in eachindex(cand_H)
-    (cand_C[k][1] != 0 || iszero(x[k])) && continue
-    add_scaled!(H_defect.terms, T(coordinate * x[k]), cand_H[k])
-  end
-  full_coefficient = embed_submatrix(sub_solution.coefficient, sub, n)
-  defect = native_gksl(representation, H_defect, full_coefficient - CV)
-  ΔM = level_superoperator_matrix(algebra, defect, family.d)
+  ΔM = level_superoperator_matrix(representation.algebra, defect, family.d)
   S_M = sylvester_solve_exact(family, ΔM)
   isnothing(S_M) &&
     throw(NativePositivityError("finite Sylvester solve failed to invert ad_L0 on defect"))
@@ -930,32 +906,14 @@ function native_static_step(
   residual::AlgebraSuperoperator{T,R},
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
-  weights::AbstractVector{<:Number};
+  weights::AbstractVector{<:Number},
   mode::Symbol=:minimal,
   cover_target=nothing,
 ) where {T,R}
-  CV = native_kossakowski(representation, residual)
-  n = size(CV, 1)
-  padded_known = size(known, 1) == n ? known : _pad_square(known, n)
-  padded_active = size(active, 1) == n ? active : _pad_rows(active, n)
-  padded_cover = if isnothing(cover_target) || size(cover_target, 1) == n
-    cover_target
-  elseif size(cover_target, 1) < n
-    _pad_square(cover_target, n)
-  else
-    Matrix{T}(cover_target[1:n, 1:n])
-  end
-  charges, parities = slot_invariant_symmetries(
-    representation, L0, residual, padded_known, padded_active, padded_cover
+  CV, padded_known, padded_active, padded_cover, charges, parities, small = prepare_dual_subframe(
+    representation, L0, residual, known, active, cover_target
   )
-  small = dual_subframe_indices(CV, padded_known, padded_active)
-  if !isnothing(padded_cover)
-    extra = Int[
-      i for i in 1:n if
-      any(!iszero, view(padded_cover, i, :)) || any(!iszero, view(padded_cover, :, i))
-    ]
-    small = sort!(unique!(vcat(small, extra)))
-  end
+  n = size(CV, 1)
   try
     return solve_sylvester_on_subframe(
       representation,
@@ -966,11 +924,11 @@ function native_static_step(
       padded_known,
       padded_active,
       weights,
-      small;
-      mode=mode,
-      cover_target=padded_cover,
-      charges=charges,
-      parities=parities,
+      small,
+      mode,
+      padded_cover,
+      charges,
+      parities,
     )
   catch error
     error isa Union{NativePositivityError,ParameterSignError} || rethrow()
@@ -984,11 +942,11 @@ function native_static_step(
       padded_known,
       padded_active,
       weights,
-      collect(1:n);
-      mode=mode,
-      cover_target=padded_cover,
-      charges=charges,
-      parities=parities,
+      collect(1:n),
+      mode,
+      padded_cover,
+      charges,
+      parities,
     )
   end
 end

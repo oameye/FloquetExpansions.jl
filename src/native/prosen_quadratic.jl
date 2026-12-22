@@ -15,7 +15,6 @@ struct ProsenBlockData{T}
 end
 
 struct QuadraticProsenFamily{T,R}
-  nmodes::Int
   dim::Int
   shifted::Bool
   X::Matrix{T}
@@ -27,13 +26,6 @@ struct QuadraticProsenFamily{T,R}
   c_ops::Vector{AlgebraSuperoperator{T,R}}
   blocks::Dict{Tuple{Int,Int},ProsenBlockData{T}}
   graded_blocks::Dict{Int,ProsenBlockData{T}}
-end
-
-function prosen_accumulate!(poly::ProsenPoly{T}, key::ProsenKey, coeff::T) where {T}
-  iszero(coeff) && return poly
-  next = get(poly, key, zero(T)) + coeff
-  iszero(next) ? delete!(poly, key) : (poly[key] = next)
-  return poly
 end
 
 function prosen_mul_monomial!(
@@ -50,7 +42,7 @@ function prosen_mul_monomial!(
   β_cur = copy(β2)
   function recurse(j::Int, c::T)
     if j > d
-      prosen_accumulate!(out, (copy(α_cur), copy(β_cur)), c)
+      accumulate!(out, (copy(α_cur), copy(β_cur)), c)
       return nothing
     end
     a = α2[j]
@@ -90,7 +82,7 @@ function prosen_linear_factor(::Type{T}, d::Int, terms::Vector{Tuple{Bool,Int,T}
     α = zeros(Int, d)
     β = zeros(Int, d)
     is_prime ? (α[j] = 1) : (β[j] = 1)
-    prosen_accumulate!(p, (α, β), c)
+    accumulate!(p, (α, β), c)
   end
   return p
 end
@@ -120,7 +112,7 @@ function superoperator_to_prosen(
             αn[j0] += u
             βn[j1] += k1 - u
             βn[j0] += l1
-            prosen_accumulate!(next_left, (αn, βn), val * T(binomial(k1, u)))
+            accumulate!(next_left, (αn, βn), val * T(binomial(k1, u)))
           end
           left_poly = next_left
         end
@@ -131,7 +123,7 @@ function superoperator_to_prosen(
             αn[j1] += v
             βn[j0] += l2 - v
             βn[j1] += k2
-            prosen_accumulate!(next_right, (αn, βn), val * T(binomial(l2, v)))
+            accumulate!(next_right, (αn, βn), val * T(binomial(l2, v)))
           end
           right_poly = next_right
         end
@@ -165,7 +157,7 @@ function superoperator_to_prosen(
       end
     end
     for (k, v) in prosen_mul(left_poly, right_poly)
-      prosen_accumulate!(out, k, v)
+      accumulate!(out, k, v)
     end
   end
   return out
@@ -260,8 +252,7 @@ function prosen_solve_symmetric_lyapunov(X::Matrix{T}, Y::Matrix{T}) where {T}
   return Z
 end
 
-function prosen_shift_transform(poly::ProsenPoly{T}, Z::Matrix{T}, w::Vector{T}) where {T}
-  (iszero(Z) && iszero(w)) && return copy(poly)
+function prosen_shift_basis(Z::Matrix{T}, w::Vector{T}) where {T}
   d = length(w)
   shifted = Vector{ProsenPoly{T}}(undef, d)
   for k in 1:d
@@ -274,11 +265,16 @@ function prosen_shift_transform(poly::ProsenPoly{T}, Z::Matrix{T}, w::Vector{T})
       iszero(z) && continue
       ej = zeros(Int, d)
       ej[j] = 1
-      prosen_accumulate!(p, (ej, zeros(Int, d)), z)
+      accumulate!(p, (ej, zeros(Int, d)), z)
     end
-    iszero(w[k]) || prosen_accumulate!(p, (zeros(Int, d), zeros(Int, d)), w[k])
+    iszero(w[k]) || accumulate!(p, (zeros(Int, d), zeros(Int, d)), w[k])
     shifted[k] = p
   end
+  return shifted
+end
+
+function prosen_apply_shift(poly::ProsenPoly{T}, shifted::Vector{ProsenPoly{T}}) where {T}
+  d = length(shifted)
   out = ProsenPoly{T}()
   for ((α, β), c) in poly
     iszero(c) && continue
@@ -287,10 +283,15 @@ function prosen_shift_transform(poly::ProsenPoly{T}, Z::Matrix{T}, w::Vector{T})
       term = prosen_mul(term, shifted[k])
     end
     for (key, val) in term
-      prosen_accumulate!(out, key, val)
+      accumulate!(out, key, val)
     end
   end
   return out
+end
+
+function prosen_shift_transform(poly::ProsenPoly{T}, Z::Matrix{T}, w::Vector{T}) where {T}
+  (iszero(Z) && iszero(w)) && return copy(poly)
+  return prosen_apply_shift(poly, prosen_shift_basis(Z, w))
 end
 
 function prosen_compositions(d::Int, total::Int)
@@ -363,6 +364,39 @@ function prosen_build_block_from_cols(
   return ProsenBlockData{T}(mons, index, comps, total_invs)
 end
 
+function prosen_add_x_action!(
+  cc::Dict{Int,T}, α::Vector{Int}, β::Vector{Int}, X::Matrix{T}, index::Dict{ProsenKey,Int}
+) where {T}
+  d = length(α)
+  for j in 1:d
+    αj = α[j]
+    αj == 0 && continue
+    for a in 1:d
+      v = X[a, j]
+      iszero(v) && continue
+      αn = copy(α)
+      αn[j] -= 1
+      αn[a] += 1
+      r = index[(αn, β)]
+      cc[r] = get(cc, r, zero(T)) + T(αj) * v
+    end
+  end
+  for k in 1:d
+    βk = β[k]
+    βk == 0 && continue
+    for b in 1:d
+      v = X[k, b]
+      iszero(v) && continue
+      βn = copy(β)
+      βn[k] -= 1
+      βn[b] += 1
+      r = index[(α, βn)]
+      cc[r] = get(cc, r, zero(T)) - T(βk) * v
+    end
+  end
+  return cc
+end
+
 function prosen_block_data!(family::QuadraticProsenFamily{T,R}, p::Int, q::Int) where {T,R}
   return get!(family.blocks, (p, q)) do
     d = family.dim
@@ -374,33 +408,7 @@ function prosen_block_data!(family::QuadraticProsenFamily{T,R}, p::Int, q::Int) 
     cols = [Dict{Int,T}() for _ in 1:nb]
     X = family.X
     for (col, (α, β)) in pairs(mons)
-      cc = cols[col]
-      for j in 1:d
-        αj = α[j]
-        αj == 0 && continue
-        for a in 1:d
-          v = X[a, j]
-          iszero(v) && continue
-          αn = copy(α)
-          αn[j] -= 1
-          αn[a] += 1
-          r = index[(αn, β)]
-          cc[r] = get(cc, r, zero(T)) + T(αj) * v
-        end
-      end
-      for k in 1:d
-        βk = β[k]
-        βk == 0 && continue
-        for b in 1:d
-          v = X[k, b]
-          iszero(v) && continue
-          βn = copy(β)
-          βn[k] -= 1
-          βn[b] += 1
-          r = index[(α, βn)]
-          cc[r] = get(cc, r, zero(T)) - T(βk) * v
-        end
-      end
+      prosen_add_x_action!(cols[col], α, β, X, index)
     end
     return prosen_build_block_from_cols(mons, index, cols)
   end
@@ -431,31 +439,10 @@ function prosen_graded_block_data!(
     half = T(1 // 2)
     for (col, (α, β)) in pairs(mons)
       cc = cols[col]
-      for j in 1:d
-        αj = α[j]
-        αj == 0 && continue
-        for a in 1:d
-          v = X[a, j]
-          iszero(v) && continue
-          αn = copy(α)
-          αn[j] -= 1
-          αn[a] += 1
-          r = index[(αn, β)]
-          cc[r] = get(cc, r, zero(T)) + T(αj) * v
-        end
-      end
+      prosen_add_x_action!(cc, α, β, X, index)
       for k in 1:d
         βk = β[k]
         βk == 0 && continue
-        for b in 1:d
-          v = X[k, b]
-          iszero(v) && continue
-          βn = copy(β)
-          βn[k] -= 1
-          βn[b] += 1
-          r = index[(α, βn)]
-          cc[r] = get(cc, r, zero(T)) - T(βk) * v
-        end
         for a in 1:d
           v = Y[a, k]
           iszero(v) && continue
@@ -542,7 +529,6 @@ function try_build_prosen_family(
   w_vec = shifted ? w : exact_zeros(T, d)
   c_prime_ops, c_ops = prosen_basis_superoperators(algebra)
   return QuadraticProsenFamily{T,R}(
-    M,
     d,
     shifted,
     X,
@@ -557,10 +543,21 @@ function try_build_prosen_family(
   )
 end
 
+function prosen_poly_linear_comb(a::T, p1::ProsenPoly{T}, b::T, p2::ProsenPoly{T}) where {T}
+  out = ProsenPoly{T}()
+  for (k, v) in p1
+    accumulate!(out, k, a * v)
+  end
+  for (k, v) in p2
+    accumulate!(out, k, b * v)
+  end
+  return out
+end
+
 function prosen_candidates(
   representation::AlgebraicLiouvilleRepresentation{T,R},
   family::QuadraticProsenFamily{T,R},
-  sub::Vector{Int};
+  sub::Vector{Int},
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
@@ -577,45 +574,44 @@ function prosen_candidates(
   else
     nothing
   end
+  shift_basis = if family.shifted && !(iszero(family.Z) && iszero(family.w))
+    prosen_shift_basis(family.Z, family.w)
+  else
+    nothing
+  end
+  to_poly(op) = begin
+    raw = superoperator_to_prosen(algebra, op)
+    isnothing(shift_basis) ? raw : prosen_apply_shift(raw, shift_basis)
+  end
   cand_H = AlgebraOperator{T,R}[]
   cand_C = Tuple{Int,Int,Bool}[]
   Y_polys = ProsenPoly{T}[]
-  for h in
-      hermitian_generators(representation, selected; charges=charges, parities=parities)
+  for h in hermitian_generators(representation, selected, charges, parities)
     push!(cand_H, h)
     push!(cand_C, (0, 0, false))
-    op = frame_hamiltonian_direction(representation, h)
-    poly = superoperator_to_prosen(algebra, op)
-    push!(Y_polys, family.shifted ? prosen_shift_transform(poly, family.Z, family.w) : poly)
+    push!(Y_polys, to_poly(frame_hamiltonian_direction(representation, h)))
   end
   empty_H = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
+  im_pos = T(zero(R), one(R))
+  im_neg = T(zero(R), -one(R))
   for i in 1:m, j in i:m
     if !isnothing(sym_keys) && sym_keys[i] != sym_keys[j]
       continue
     end
     μ, ν = sub[i], sub[j]
+    p1 = to_poly(frame_dissipator_unit(representation, μ, ν))
     if i == j
-      op = frame_dissipator_unit(representation, μ, μ)
       push!(cand_H, empty_H)
       push!(cand_C, (i, i, false))
-      poly = superoperator_to_prosen(algebra, op)
-      push!(
-        Y_polys, family.shifted ? prosen_shift_transform(poly, family.Z, family.w) : poly
-      )
+      push!(Y_polys, p1)
     else
-      re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
+      p2 = to_poly(frame_dissipator_unit(representation, ν, μ))
       push!(cand_H, empty_H)
       push!(cand_C, (i, j, false))
-      p_re = superoperator_to_prosen(algebra, re_dir)
-      push!(
-        Y_polys, family.shifted ? prosen_shift_transform(p_re, family.Z, family.w) : p_re
-      )
+      push!(Y_polys, prosen_poly_linear_comb(one(T), p1, one(T), p2))
       push!(cand_H, empty_H)
       push!(cand_C, (i, j, true))
-      p_im = superoperator_to_prosen(algebra, im_dir)
-      push!(
-        Y_polys, family.shifted ? prosen_shift_transform(p_im, family.Z, family.w) : p_im
-      )
+      push!(Y_polys, prosen_poly_linear_comb(im_pos, p1, im_neg, p2))
     end
   end
   return cand_H, cand_C, Y_polys
@@ -628,11 +624,15 @@ function prosen_fill_invariants!(
     isempty(comp.left_null) && continue
     for (j, bucket) in pairs(buckets)
       isempty(bucket) && continue
+      nz_entries = Tuple{Int,T}[]
+      for (loc_i, idx) in pairs(comp.indices)
+        c = get(bucket, idx, zero(T))
+        iszero(c) || push!(nz_entries, (loc_i, c))
+      end
+      isempty(nz_entries) && continue
       for (k, nv) in pairs(comp.left_null)
         val = zero(T)
-        for (loc_i, idx) in pairs(comp.indices)
-          c = get(bucket, idx, zero(T))
-          iszero(c) && continue
+        for (loc_i, c) in nz_entries
           w = nv[loc_i]
           iszero(w) || (val += w * c)
         end
@@ -674,27 +674,23 @@ function prosen_invariant_matrix(
     prosen_fill_invariants!(M, 0, blk, buckets)
     return M
   end
-  bidegrees = Set{Tuple{Int,Int}}()
-  for poly in Y_polys, ((α, β), c) in poly
+  by_bd = Dict{Tuple{Int,Int},Vector{Tuple{Int,ProsenKey,T}}}()
+  for (j, poly) in pairs(Y_polys), (key, c) in poly
     iszero(c) && continue
-    p, q = sum(α), sum(β)
-    p >= 1 && push!(bidegrees, (p, q))
+    p, q = sum(key[1]), sum(key[2])
+    p >= 1 || continue
+    push!(get!(Vector{Tuple{Int,ProsenKey,T}}, by_bd, (p, q)), (j, key, c))
   end
-  sorted_bd = sort!(collect(bidegrees))
+  sorted_bd = sort!(collect(keys(by_bd)))
   block_list = ProsenBlockData{T}[prosen_block_data!(family, p, q) for (p, q) in sorted_bd]
   total_invs = sum(b -> b.total_invs, block_list; init=0)
   M = exact_zeros(R, 2 * total_invs, ny)
   row_off = 0
-  for ((p, q), blk) in zip(sorted_bd, block_list)
+  for (bd, blk) in zip(sorted_bd, block_list)
     blk.total_invs == 0 && continue
     buckets = [Dict{Int,T}() for _ in 1:ny]
-    for (j, poly) in pairs(Y_polys)
-      bj = buckets[j]
-      for ((α, β), c) in poly
-        iszero(c) && continue
-        (sum(α) == p && sum(β) == q) || continue
-        bj[blk.index[(α, β)]] = c
-      end
+    for (j, key, c) in by_bd[bd]
+      buckets[j][blk.index[key]] = c
     end
     row_off = prosen_fill_invariants!(M, row_off, blk, buckets)
   end
@@ -724,7 +720,7 @@ function prosen_solve_block!(
     ok, x = exact_particular_solve(comp.ad_matrix, rhs_sub)
     ok || return false
     for (loc_i, val) in pairs(x)
-      iszero(val) || prosen_accumulate!(S_out, blk.monomials[comp.indices[loc_i]], val)
+      iszero(val) || accumulate!(S_out, blk.monomials[comp.indices[loc_i]], val)
     end
   end
   return true
@@ -772,43 +768,30 @@ function solve_prosen_on_subframe(
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
-  sub::Vector{Int};
+  sub::Vector{Int},
   mode::Symbol=:minimal,
   cover_target=nothing,
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {T,R}
   algebra = representation.algebra
-  n = length(representation.frame)
-  m = length(sub)
   cand_H, cand_C, Y_polys = prosen_candidates(
-    representation, family, sub; charges=charges, parities=parities
+    representation, family, sub, charges, parities
   )
   null = exact_nullspace(prosen_invariant_matrix(family, Y_polys))
-  images, kept_null = unpack_dual_images(null, cand_C, m, T)
-  target_sub = Matrix{T}(CV[sub, sub])
-  known_sub = Matrix{T}(known[sub, sub])
-  active_sub = Matrix{T}(active[sub, :])
-  cover_sub = isnothing(cover_target) ? nothing : Matrix{T}(cover_target[sub, sub])
-  p = length(images)
-  sub_solution = native_exact_static_solve(
-    target_sub,
-    known_sub,
-    active_sub,
-    R[real(w) for w in weights],
-    images,
-    LinearAlgebra.I,
-    Matrix{R}(LinearAlgebra.I, p, p);
-    mode=mode,
-    cover_target=cover_sub,
+  sub_solution, full_coefficient, defect = solve_dual_defect(
+    representation,
+    CV,
+    known,
+    active,
+    weights,
+    sub,
+    cand_H,
+    cand_C,
+    null,
+    mode,
+    cover_target,
   )
-  H_defect = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
-  for (coordinate, x) in zip(sub_solution.coordinates, kept_null), k in eachindex(cand_H)
-    (cand_C[k][1] != 0 || iszero(x[k])) && continue
-    add_scaled!(H_defect.terms, T(coordinate * x[k]), cand_H[k])
-  end
-  full_coefficient = embed_submatrix(sub_solution.coefficient, sub, n)
-  defect = native_gksl(representation, H_defect, full_coefficient - CV)
   D_raw = superoperator_to_prosen(algebra, defect)
   D_tilde = family.shifted ? prosen_shift_transform(D_raw, family.Z, family.w) : D_raw
   S_tilde = prosen_solve_ad(family, D_tilde)
@@ -816,7 +799,8 @@ function solve_prosen_on_subframe(
     throw(NativePositivityError("Prosen quadratic engine failed to invert ad_L0 on defect"))
   S_poly = family.shifted ? prosen_shift_transform(S_tilde, -family.Z, -family.w) : S_tilde
   S = prosen_hp_project(prosen_to_superoperator(algebra, family, S_poly))
-  native_matches(representation, native_commutator(L0, S), defect) || throw(
+  comm = native_commutator(L0, S)
+  native_matches(representation, comm, defect) || throw(
     NativePositivityError("Prosen quadratic engine failed exact commutator verification")
   )
   return finish_dual_step(
@@ -829,6 +813,7 @@ function solve_prosen_on_subframe(
     S,
     "Prosen quadratic static step",
     :prosen_quadratic,
+    comm,
   )
 end
 
@@ -839,51 +824,16 @@ function try_prosen_quadratic_step(
   residual::AlgebraSuperoperator{T,R},
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
-  weights::AbstractVector{<:Number};
+  weights::AbstractVector{<:Number},
   mode::Symbol=:minimal,
   cover_target=nothing,
 ) where {T,R}
-  CV = native_kossakowski(representation, residual)
-  n = size(CV, 1)
-  padded_known = size(known, 1) == n ? known : _pad_square(known, n)
-  padded_active = size(active, 1) == n ? active : _pad_rows(active, n)
-  padded_cover = if isnothing(cover_target) || size(cover_target, 1) == n
-    cover_target
-  elseif size(cover_target, 1) < n
-    _pad_square(cover_target, n)
-  else
-    Matrix{T}(cover_target[1:n, 1:n])
-  end
-  charges, parities = slot_invariant_symmetries(
-    representation, L0, residual, padded_known, padded_active, padded_cover
+  CV, padded_known, padded_active, padded_cover, charges, parities, small = prepare_dual_subframe(
+    representation, L0, residual, known, active, cover_target
   )
-  small = dual_subframe_indices(CV, padded_known, padded_active)
-  if !isnothing(padded_cover)
-    extra = Int[
-      i for i in 1:n if
-      any(!iszero, view(padded_cover, i, :)) || any(!iszero, view(padded_cover, :, i))
-    ]
-    small = sort!(unique!(vcat(small, extra)))
-  end
-  try
-    return solve_prosen_on_subframe(
-      representation,
-      family,
-      L0,
-      residual,
-      CV,
-      padded_known,
-      padded_active,
-      weights,
-      small;
-      mode=mode,
-      cover_target=padded_cover,
-      charges=charges,
-      parities=parities,
-    )
-  catch error
-    error isa Union{NativePositivityError,ParameterSignError} || rethrow()
-    (length(small) == n || n > 14) && return nothing
+  n = size(CV, 1)
+  subframes = length(small) < n && n <= 14 ? (small, collect(1:n)) : (small,)
+  for sub in subframes
     try
       return solve_prosen_on_subframe(
         representation,
@@ -894,15 +844,15 @@ function try_prosen_quadratic_step(
         padded_known,
         padded_active,
         weights,
-        collect(1:n);
-        mode=mode,
-        cover_target=padded_cover,
-        charges=charges,
-        parities=parities,
+        sub,
+        mode,
+        padded_cover,
+        charges,
+        parities,
       )
-    catch error2
-      error2 isa Union{NativePositivityError,ParameterSignError} || rethrow()
-      return nothing
+    catch error
+      error isa Union{NativePositivityError,ParameterSignError} || rethrow()
     end
   end
+  return nothing
 end

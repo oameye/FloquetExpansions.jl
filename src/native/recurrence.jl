@@ -357,10 +357,9 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
         active,
         rates,
         order,
-        slot.last_order,
-        slot.backtracked;
-        mode=isnothing(policy) ? :minimal : :cover,
-        cover_target=policy,
+        slot.backtracked,
+        isnothing(policy) ? :minimal : :cover,
+        policy,
       )
     catch error
       if error isa NativePositivityError && error.failed_order == 0
@@ -392,7 +391,7 @@ function initial_kick(::HoriDeprit, L::Harmonics{X}) where {X}
 end
 
 function floquet_recurrence(
-  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot; resume=nothing
+  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot, resume=nothing
 ) where {X}
   L0 = L[0]
   identity = one(L0)
@@ -440,7 +439,7 @@ function floquet_recurrence(
 end
 
 function floquet_recurrence(
-  algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot; resume=nothing
+  algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot, resume=nothing
 ) where {X}
   L0 = L[0]
   identity = one(L0)
@@ -515,19 +514,78 @@ function restore_slot_checkpoint!(slot::GKSLSlot, cp::RecurrenceCheckpoint, step
   slot.methods = copy(cp.methods)
   slot.backtracked = true
   slot.overrides[k] = step
-  for j in collect(keys(slot.overrides))
-    j > k && delete!(slot.overrides, j)
-  end
-  for j in collect(keys(slot.checkpoints))
-    j > k && delete!(slot.checkpoints, j)
-  end
-  for j in collect(keys(slot.birth_ranks))
-    j > k && delete!(slot.birth_ranks, j)
-  end
-  for j in collect(keys(slot.dark_residuals))
-    j > k && delete!(slot.dark_residuals, j)
-  end
+  filter!(p -> first(p) <= k, slot.overrides)
+  filter!(p -> first(p) <= k, slot.checkpoints)
+  filter!(p -> first(p) <= k, slot.birth_ranks)
+  filter!(p -> first(p) <= k, slot.dark_residuals)
   return slot
+end
+
+function try_same_order_farkas_step(
+  slot::GKSLSlot,
+  n::Int,
+  dim::Int,
+  obstructed,
+  obs_count::Int,
+  tried_same_order::Set{Tuple{Int,Int}},
+)
+  representation = slot.representation
+  (slot.families isa FiniteSylvesterFamily || !haskey(slot.checkpoints, n)) &&
+    return nothing
+  (n, obs_count) in tried_same_order && return nothing
+  push!(tried_same_order, (n, obs_count))
+  cp_n = slot.checkpoints[n]
+  known_n = known_gram(cp_n.channels, n, dim)
+  idx_n, active_n = active_channels(cp_n.channels, n, dim)
+  rates_n = active_weights(cp_n.channels, idx_n)
+  extra_n = farkas_targeted_directions(
+    representation,
+    slot.L0,
+    active_n,
+    obstructed,
+    min(n + 1, representation.gauge_degree + 1),
+  )
+  isempty(extra_n) && return nothing
+  charges_n, parities_n = slot_invariant_symmetries(
+    representation, slot.L0, cp_n.Vhat, known_n, active_n
+  )
+  base_n = ensure_degree_family!(
+    slot.families, representation, slot.L0, slot.families.max_degree, charges_n, parities_n
+  )
+  aug_fam = extend_gauge_family(representation, base_n, extra_n, slot.L0)
+  step_n = try_native_static_step(
+    representation, aug_fam, slot.L0, cp_n.Vhat, known_n, active_n, rates_n
+  )
+  return isnothing(step_n) ? nothing : (cp_n, step_n)
+end
+
+function try_backtrack_pass(
+  slot::GKSLSlot,
+  candidates::Vector{Int},
+  dimension::Int,
+  W_tot,
+  W_n,
+  obstructed,
+  augment::Bool,
+  obs_count::Int,
+  tried_expansions::Set{Tuple{Int,Bool,Int}},
+)
+  representation = slot.representation
+  for k in candidates
+    haskey(slot.checkpoints, k) || continue
+    (k, augment, obs_count) in tried_expansions && continue
+    push!(tried_expansions, (k, augment, obs_count))
+    cp = slot.checkpoints[k]
+    dim_k = representation_dimension(representation, dimension)
+    known_k = known_gram(cp.channels, k, dim_k)
+    idx_k, active_k = active_channels(cp.channels, k, dim_k)
+    rates_k = active_weights(cp.channels, idx_k)
+    step_k = try_cover_expansion_at_order(
+      slot, cp, known_k, active_k, rates_k, W_tot, W_n, obstructed, augment, min(k + 2, 5)
+    )
+    isnothing(step_k) || return (cp, step_k)
+  end
+  return nothing
 end
 
 function native_recurrence(
@@ -561,7 +619,6 @@ function native_recurrence(
     H,
     channels,
     dimension,
-    N,
     Symbol[],
     Dict{Int,RecurrenceCheckpoint{X,O,T}}(),
     Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}(),
@@ -585,7 +642,7 @@ function native_recurrence(
 
   while true
     try
-      E, S, kick = floquet_recurrence(algorithm, L, N, slot; resume=resume_cp)
+      E, S, kick = floquet_recurrence(algorithm, L, N, slot, resume_cp)
       return NativeRecurrence(E, S, slot.H, kick, slot.channels, slot.methods)
     catch error
       error isa NativePositivityError || rethrow()
@@ -596,112 +653,49 @@ function native_recurrence(
       cert = error.certificate
       _, act_n = active_channels(slot.channels, n, dim)
       W_n = pullback_farkas_witness(cert, act_n, dim)
-      if !isnothing(W_n)
-        push!(get!(Vector{Matrix{T}}, obstructions, n), W_n)
-      end
+      isnothing(W_n) || push!(get!(Vector{Matrix{T}}, obstructions, n), W_n)
       obs_list = get(obstructions, n, Matrix{T}[])
       obs_count = length(obs_list)
       W_tot = combine_witnesses(obs_list, dim)
       obstructed = isnothing(cert) ? nothing : cert.obstructed
 
-      expanded = nothing
       candidates = n >= 2 ? backtrack_order_candidates(n, N) : Int[]
-      for augment in (false, true)
-        if augment &&
-          !(slot.families isa FiniteSylvesterFamily) &&
-          haskey(slot.checkpoints, n) &&
-          !((n, obs_count) in tried_same_order)
-          push!(tried_same_order, (n, obs_count))
-          cp_n = slot.checkpoints[n]
-          known_n = known_gram(cp_n.channels, n, dim)
-          idx_n, active_n = active_channels(cp_n.channels, n, dim)
-          rates_n = active_weights(cp_n.channels, idx_n)
-          extra_n = farkas_targeted_directions(
-            representation,
-            L0,
-            active_n,
-            obstructed,
-            min(n + 1, representation.gauge_degree + 1),
-          )
-          if !isempty(extra_n)
-            charges_n, parities_n = slot_invariant_symmetries(
-              representation, L0, cp_n.Vhat, known_n, active_n
-            )
-            base_n = if slot.families isa LazyPolynomialGaugeFamilies
-              ensure_degree_family!(
-                slot.families,
-                representation,
-                L0,
-                slot.families.max_degree;
-                charges=charges_n,
-                parities=parities_n,
-              )
-            else
-              slot.families[end]
-            end
-            aug_fam = native_gauge_family(
-              representation, X[base_n.directions..., extra_n...], L0
-            )
-            step_n = try
-              native_static_step(
-                representation, aug_fam, L0, cp_n.Vhat, known_n, active_n, rates_n
-              )
-            catch err_n
-              err_n isa Union{NativePositivityError,ParameterSignError} || rethrow()
-              nothing
-            end
-            if !isnothing(step_n)
-              expanded = (cp_n, step_n)
-              break
-            end
-          end
-        end
-        for k in candidates
-          haskey(slot.checkpoints, k) || continue
-          (k, augment, obs_count) in tried_expansions && continue
-          push!(tried_expansions, (k, augment, obs_count))
-          cp = slot.checkpoints[k]
-          dim_k = representation_dimension(representation, dimension)
-          known_k = known_gram(cp.channels, k, dim_k)
-          idx_k, active_k = active_channels(cp.channels, k, dim_k)
-          rates_k = active_weights(cp.channels, idx_k)
-          prev_rank = get(slot.birth_ranks, k, 0)
-          prev_dr = get(slot.dark_residuals, k, nothing)
-          step_k = try_cover_expansion_at_order(
-            representation,
-            slot.families,
-            slot.prosen_family,
-            L0,
-            cp.Vhat,
-            known_k,
-            active_k,
-            rates_k,
-            prev_rank,
-            prev_dr,
-            W_tot,
-            W_n,
-            obstructed,
-            augment,
-            min(k + 2, 5),
-          )
-          if !isnothing(step_k)
-            expanded = (cp, step_k)
-            break
-          end
-        end
-        isnothing(expanded) || break
+      expanded = try_backtrack_pass(
+        slot,
+        candidates,
+        dimension,
+        W_tot,
+        W_n,
+        obstructed,
+        false,
+        obs_count,
+        tried_expansions,
+      )
+      if isnothing(expanded)
+        expanded = try_same_order_farkas_step(
+          slot, n, dim, obstructed, obs_count, tried_same_order
+        )
+      end
+      if isnothing(expanded)
+        expanded = try_backtrack_pass(
+          slot,
+          candidates,
+          dimension,
+          W_tot,
+          W_n,
+          obstructed,
+          true,
+          obs_count,
+          tried_expansions,
+        )
       end
       isnothing(expanded) && rethrow()
       cp_hit, step_hit = expanded
       if !isnothing(W_tot) && cp_hit.order < n
         slot.cover_policies[cp_hit.order] = W_tot
       end
-      for entry in collect(tried_expansions)
-        entry[1] > cp_hit.order && delete!(tried_expansions, entry)
-      end
-      for entry in collect(tried_same_order)
-        entry[1] > cp_hit.order && delete!(tried_same_order, entry)
-      end
+      filter!(entry -> entry[1] <= cp_hit.order, tried_expansions)
+      filter!(entry -> entry[1] <= cp_hit.order, tried_same_order)
       restore_slot_checkpoint!(slot, cp_hit, step_hit)
       resume_cp = cp_hit
     end

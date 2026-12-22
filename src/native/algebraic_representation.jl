@@ -375,35 +375,40 @@ struct LazyPolynomialGaugeFamilies{D,I,M}
   cache::Dict{Tuple{Int,SymmetryKey},NativeGaugeFamily{D,I,M}}
 end
 
+function extend_gauge_family(
+  representation::AlgebraicLiouvilleRepresentation,
+  base::NativeGaugeFamily{D,I,M},
+  extra_dirs::AbstractVector,
+  L0,
+) where {D,I,M}
+  seen = Set{eltype(base.directions)}(base.directions)
+  kept = copy(base.directions)
+  images = copy(base.images)
+  for G in extra_dirs
+    G in seen && continue
+    push!(seen, G)
+    comm = native_commutator(L0, G)
+    iszero(comm) && continue
+    push!(kept, G)
+    push!(images, native_kossakowski(representation, comm))
+  end
+  return NativeGaugeFamily{D,I,M}(kept, images, native_gauge_metric(representation, kept))
+end
+
 function ensure_degree_family!(
   families::LazyPolynomialGaugeFamilies{D,I,M},
   representation::AlgebraicLiouvilleRepresentation,
   L0,
-  degree::Int;
+  degree::Int,
   charges::Vector{Vector{Int}}=Vector{Int}[],
   parities::Vector{Vector{Int}}=Vector{Int}[],
 ) where {D,I,M}
   sym_key = (charges, parities)
   return get!(families.cache, (degree, sym_key)) do
-    dirs = algebraic_gauge_directions(
-      representation, degree, L0; charges=charges, parities=parities
-    )
+    dirs = algebraic_gauge_directions(representation, degree, charges, parities)
     prev = degree > 1 ? get(families.cache, (degree - 1, sym_key), nothing) : nothing
     if !isnothing(prev)
-      seen = Set{eltype(prev.directions)}(prev.directions)
-      kept = copy(prev.directions)
-      images = copy(prev.images)
-      for G in dirs
-        G in seen && continue
-        push!(seen, G)
-        comm = native_commutator(L0, G)
-        iszero(comm) && continue
-        push!(kept, G)
-        push!(images, native_kossakowski(representation, comm))
-      end
-      return NativeGaugeFamily{D,I,M}(
-        kept, images, native_gauge_metric(representation, kept)
-      )
+      return extend_gauge_family(representation, prev, dirs, L0)
     end
     return native_gauge_family(representation, dirs, L0)
   end
@@ -416,7 +421,7 @@ function native_static_step(
   residual,
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
-  weights::AbstractVector{<:Number};
+  weights::AbstractVector{<:Number},
   mode::Symbol=:minimal,
   cover_target=nothing,
 )
@@ -424,38 +429,20 @@ function native_static_step(
     representation, L0, residual, known, active, cover_target
   )
   for degree in 1:(families.max_degree - 1)
-    family = ensure_degree_family!(
-      families, representation, L0, degree; charges=charges, parities=parities
-    )
+    family = ensure_degree_family!(families, representation, L0, degree, charges, parities)
     try
       return native_static_step(
-        representation,
-        family,
-        L0,
-        residual,
-        known,
-        active,
-        weights;
-        mode=mode,
-        cover_target=cover_target,
+        representation, family, L0, residual, known, active, weights, mode, cover_target
       )
     catch error
       error isa Union{NativePositivityError,ParameterSignError} || rethrow()
     end
   end
   last_family = ensure_degree_family!(
-    families, representation, L0, families.max_degree; charges=charges, parities=parities
+    families, representation, L0, families.max_degree, charges, parities
   )
   return native_static_step(
-    representation,
-    last_family,
-    L0,
-    residual,
-    known,
-    active,
-    weights;
-    mode=mode,
-    cover_target=cover_target,
+    representation, last_family, L0, residual, known, active, weights, mode, cover_target
   )
 end
 
