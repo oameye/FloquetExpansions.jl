@@ -91,26 +91,68 @@ end
 function dark_sandwich(dark::ExactDarkMap{T}, X::AbstractMatrix{T}) where {T}
   dark.is_identity && return copy(Matrix{T}(X))
   n = size(X, 1)
-  is_herm = true
-  for j in 1:n
-    for i in 1:j
-      if X[i, j] != conj(X[j, i])
-        is_herm = false
-        break
-      end
+  B = dark.basis
+  C = dark.left_inverse
+  r = size(B, 2)
+  X_nz = exact_nonzeros(X)
+  isempty(X_nz) && return exact_zeros(T, n, n)
+  CX = exact_zeros(T, r, n)
+  XCt = exact_zeros(T, n, r)
+  for (i, j, v) in X_nz
+    for a in 1:r
+      ci = C[a, i]
+      iszero(ci) || (CX[a, j] += ci * v)
+      cj = C[a, j]
+      iszero(cj) || (XCt[i, a] += v * conj(cj))
     end
-    is_herm || break
   end
-  if is_herm
-    B = dark.basis
-    C = dark.left_inverse
-    CX = exact_mul(C, X)
-    BCX = exact_mul(B, CX)
-    CXCt = exact_mul(CX, Matrix(C'))
-    BCXCtBt = exact_mul(B, exact_mul(CXCt, Matrix(B')))
-    return hermitian_part(Matrix{T}(X) - BCX - Matrix(BCX') + BCXCtBt)
+  CXCt = exact_zeros(T, r, r)
+  for j in 1:n, b in 1:r
+    c = C[b, j]
+    iszero(c) && continue
+    cc = conj(c)
+    for a in 1:r
+      v = CX[a, j]
+      iszero(v) || (CXCt[a, b] += v * cc)
+    end
   end
-  return hermitian_part(exact_mul(dark.projector, X, Matrix(dark.projector')))
+  out = copy(Matrix{T}(X))
+  for j in 1:n, a in 1:r
+    v = CX[a, j]
+    iszero(v) && continue
+    for i in 1:n
+      bi = B[i, a]
+      iszero(bi) || (out[i, j] -= bi * v)
+    end
+  end
+  for b in 1:r, j in 1:n
+    bj = B[j, b]
+    iszero(bj) && continue
+    cbj = conj(bj)
+    for i in 1:n
+      v = XCt[i, b]
+      iszero(v) || (out[i, j] -= v * cbj)
+    end
+  end
+  BCXCt = exact_zeros(T, n, r)
+  for b in 1:r, a in 1:r
+    v = CXCt[a, b]
+    iszero(v) && continue
+    for i in 1:n
+      bi = B[i, a]
+      iszero(bi) || (BCXCt[i, b] += bi * v)
+    end
+  end
+  for b in 1:r, j in 1:n
+    bj = B[j, b]
+    iszero(bj) && continue
+    cbj = conj(bj)
+    for i in 1:n
+      v = BCXCt[i, b]
+      iszero(v) || (out[i, j] += v * cbj)
+    end
+  end
+  return hermitian_part(out)
 end
 
 function exact_quad_form(w::AbstractVector{T}, M::AbstractMatrix{T}) where {T}
