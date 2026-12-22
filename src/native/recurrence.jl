@@ -247,15 +247,55 @@ struct VanVleckSlot end
 
 static_slot!(::VanVleckSlot, ::Int, Vhat) = (Vhat, zero(Vhat))
 check_slot(::VanVleckSlot, average, E) = true
+record_checkpoint!(::VanVleckSlot, ::Int, E, S, kick, Vhat) = nothing
 
-mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
+struct RecurrenceCheckpoint{X,O,T}
+  order::Int
+  E::Vector{X}
+  S::Vector{X}
+  kick::Vector{Harmonics{X}}
+  H::Vector{O}
+  channels::Vector{GradedChannel{T}}
+  methods::Vector{Symbol}
+  Vhat::X
+end
+
+mutable struct GKSLSlot{P<:NativeRepresentation,F,Pr,X,O,T,R}
   representation::P
   families::F
+  prosen_family::Pr
   L0::X
   H::Vector{O}
   channels::Vector{GradedChannel{T}}
   base_dimension::Int
   methods::Vector{Symbol}
+  checkpoints::Dict{Int,RecurrenceCheckpoint{X,O,T}}
+  overrides::Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}
+  birth_ranks::Dict{Int,Int}
+  dark_residuals::Dict{Int,Matrix{T}}
+  backtracked::Bool
+end
+
+function record_checkpoint!(
+  slot::GKSLSlot{P,F,Pr,X,O,T,R},
+  order::Int,
+  E::Vector{X},
+  S::Vector{X},
+  kick::Vector{Harmonics{X}},
+  Vhat::X,
+) where {P,F,Pr,X,O,T,R}
+  kick_snap = Harmonics{X}[k <= order ? kick[k] : copy(kick[k]) for k in eachindex(kick)]
+  slot.checkpoints[order] = RecurrenceCheckpoint{X,O,T}(
+    order,
+    copy(E),
+    copy(S),
+    kick_snap,
+    copy(slot.H),
+    copy_channels(slot.channels),
+    copy(slot.methods),
+    Vhat,
+  )
+  return nothing
 end
 
 function static_slot!(slot::GKSLSlot, order::Int, Vhat)
@@ -267,17 +307,33 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
   known = known_gram(slot.channels, order, dimension)
   indices, active = active_channels(slot.channels, order, dimension)
   rates = active_weights(slot.channels, indices)
-  step = try
-    native_order_step(
-      representation, slot.families, slot.L0, Vhat, known, active, rates, order
-    )
-  catch error
-    if error isa NativePositivityError && error.failed_order == 0
-      throw(NativePositivityError(error.message, error.certificate, order))
+  step = if haskey(slot.overrides, order)
+    slot.overrides[order]
+  else
+    try
+      native_order_step(
+        representation,
+        slot.families,
+        slot.prosen_family,
+        slot.L0,
+        Vhat,
+        known,
+        active,
+        rates,
+        order,
+        slot.last_order,
+        slot.backtracked,
+      )
+    catch error
+      if error isa NativePositivityError && error.failed_order == 0
+        throw(NativePositivityError(error.message, error.certificate, order))
+      end
+      rethrow()
     end
-    rethrow()
   end
   final_dim = representation_dimension(representation, slot.base_dimension)
+  slot.birth_ranks[order] = size(step.solution.newborn, 2)
+  slot.dark_residuals[order] = step.solution.dark_residual
   push!(slot.methods, step.method)
   push!(slot.H, step.H)
   accept_native_step!(slot.channels, indices, step, order)
@@ -298,23 +354,35 @@ function initial_kick(::HoriDeprit, L::Harmonics{X}) where {X}
 end
 
 function floquet_recurrence(
-  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot
+  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot; resume=nothing
 ) where {X}
   L0 = L[0]
   identity = one(L0)
   zero_element = zero(L0)
-  E = X[L0]
-  S = X[]
-  Y = initial_kick(algorithm, L)
-  N == 0 && return E, S, Y
-  push!(Y, harmonic_integral(L))
+  if isnothing(resume)
+    E = X[L0]
+    S = X[]
+    Y = initial_kick(algorithm, L)
+    N == 0 && return E, S, Y
+    push!(Y, harmonic_integral(L))
+    start_order = 1
+  else
+    E = copy(resume.E)
+    S = copy(resume.S)
+    Y = Harmonics{X}[
+      k <= resume.order ? resume.kick[k] : copy(resume.kick[k]) for
+      k in eachindex(resume.kick)
+    ]
+    start_order = resume.order
+  end
 
-  for order in 1:N
+  for order in start_order:N
     offset = intrinsic_offset(bf_truncated_kick(Y, order), S, order, identity, zero_element)
     base = -offset
     trial = harmonic_with_static(Y[order + 1], base)
     res = bf_static_residual(L, Y, E, order, trial)
     Vhat = harmonic_average(res, zero_element)
+    record_checkpoint!(slot, order, E, S, Y, Vhat)
     En, Sn = static_slot!(slot, order, Vhat)
     push!(S, Sn)
     push!(E, En)
@@ -333,22 +401,37 @@ function floquet_recurrence(
   return E, S, Y
 end
 
-function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot) where {X}
+function floquet_recurrence(
+  algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot; resume=nothing
+) where {X}
   L0 = L[0]
   identity = one(L0)
   zero_element = zero(L0)
-  E = X[L0]
-  S = X[]
-  G = initial_kick(algorithm, L)
-  N == 0 && return E, S, G
+  if isnothing(resume)
+    E = X[L0]
+    S = X[]
+    G = initial_kick(algorithm, L)
+    N == 0 && return E, S, G
+    start_order = 1
+  else
+    E = copy(resume.E)
+    S = copy(resume.S)
+    G = Harmonics{X}[
+      k <= resume.order ? resume.kick[k] : copy(resume.kick[k]) for
+      k in eachindex(resume.kick)
+    ]
+    start_order = resume.order
+  end
 
-  for order in 1:N
+  for order in start_order:N
     truncated = hd_truncated_generator(G, order)
     kick = kick_exp(truncated, identity, order)
     base = -intrinsic_offset(kick, S, order, identity, zero_element)
     G[order + 1] = harmonic_with_static(G[order + 1], base)
     W = hd_generator_series(L, G, order)[order + 1]
-    En, Sn = static_slot!(slot, order, harmonic_average(W, zero_element))
+    Vhat = harmonic_average(W, zero_element)
+    record_checkpoint!(slot, order, E, S, G, Vhat)
+    En, Sn = static_slot!(slot, order, Vhat)
     push!(S, Sn)
     push!(E, En)
     if !iszero(Sn)
@@ -371,6 +454,44 @@ function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot
   return E, S, G
 end
 
+function initial_prosen_family(
+  representation::AlgebraicLiouvilleRepresentation, L0::AlgebraSuperoperator
+)
+  return try_build_prosen_family(representation, L0)
+end
+initial_prosen_family(::NativeRepresentation, _) = nothing
+
+function backtrack_order_candidates(n::Int, N::Int)
+  lo = fld(N, 2) + 1
+  hi = min(n - 1, 2 * n - N - 1)
+  first_pass = lo <= hi ? collect(hi:-1:lo) : Int[]
+  in_first = Set{Int}(first_pass)
+  rest = Int[k for k in (n - 1):-1:1 if !(k in in_first)]
+  return vcat(first_pass, rest)
+end
+
+function restore_slot_checkpoint!(slot::GKSLSlot, cp::RecurrenceCheckpoint, step)
+  k = cp.order
+  slot.H = copy(cp.H)
+  slot.channels = copy_channels(cp.channels)
+  slot.methods = copy(cp.methods)
+  slot.backtracked = true
+  slot.overrides[k] = step
+  for j in collect(keys(slot.overrides))
+    j > k && delete!(slot.overrides, j)
+  end
+  for j in collect(keys(slot.checkpoints))
+    j > k && delete!(slot.checkpoints, j)
+  end
+  for j in collect(keys(slot.birth_ranks))
+    j > k && delete!(slot.birth_ranks, j)
+  end
+  for j in collect(keys(slot.dark_residuals))
+    j > k && delete!(slot.dark_residuals, j)
+  end
+  return slot
+end
+
 function native_recurrence(
   algorithm::Union{BlochFeshbach,HoriDeprit},
   representation::NativeRepresentation,
@@ -388,10 +509,105 @@ function native_recurrence(
   check_gksl_form(representation, L0)
 
   H = [native_hamiltonian(representation, L0)]
+  O = eltype(H)
+  R = typeof(real(zero(T)))
   N == 0 &&
     return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels, Symbol[])
   families = native_gauge_families(representation, L0)
-  slot = GKSLSlot(representation, families, L0, H, channels, dimension, Symbol[])
-  E, S, kick = floquet_recurrence(algorithm, L, N, slot)
-  return NativeRecurrence(E, S, H, kick, channels, slot.methods)
+  prosen = initial_prosen_family(representation, L0)
+  slot = GKSLSlot(
+    representation,
+    families,
+    prosen,
+    L0,
+    H,
+    channels,
+    dimension,
+    N,
+    Symbol[],
+    Dict{Int,RecurrenceCheckpoint{X,O,T}}(),
+    Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}(),
+    Dict{Int,Int}(),
+    Dict{Int,Matrix{T}}(),
+    false,
+  )
+
+  if !(representation isa AlgebraicLiouvilleRepresentation)
+    E, S, kick = floquet_recurrence(algorithm, L, N, slot)
+    return NativeRecurrence(E, S, slot.H, kick, slot.channels, slot.methods)
+  end
+
+  obstructions = Dict{Int,Vector{Matrix{T}}}()
+  tried_expansions = Set{Tuple{Int,Bool}}()
+  max_attempts = 4 * N * N
+  attempts = 0
+  resume_cp = nothing
+
+  while true
+    try
+      E, S, kick = floquet_recurrence(algorithm, L, N, slot; resume=resume_cp)
+      return NativeRecurrence(E, S, slot.H, kick, slot.channels, slot.methods)
+    catch error
+      error isa NativePositivityError || rethrow()
+      n = error.failed_order
+      (n >= 2 && attempts < max_attempts) || rethrow()
+      attempts += 1
+      dim = representation_dimension(representation, dimension)
+      cert = error.certificate
+      _, act_n = active_channels(slot.channels, n, dim)
+      W_n = pullback_farkas_witness(cert, act_n, dim)
+      if !isnothing(W_n)
+        push!(get!(Vector{Matrix{T}}, obstructions, n), W_n)
+      end
+      W_tot = combine_witnesses(get(obstructions, n, Matrix{T}[]), dim)
+      obstructed = isnothing(cert) ? nothing : cert.obstructed
+
+      expanded = nothing
+      candidates = backtrack_order_candidates(n, N)
+      for augment in (false, true)
+        for k in candidates
+          haskey(slot.checkpoints, k) || continue
+          (k, augment) in tried_expansions && continue
+          push!(tried_expansions, (k, augment))
+          cp = slot.checkpoints[k]
+          dim_k = representation_dimension(representation, dimension)
+          known_k = known_gram(cp.channels, k, dim_k)
+          idx_k, active_k = active_channels(cp.channels, k, dim_k)
+          rates_k = active_weights(cp.channels, idx_k)
+          prev_rank = get(slot.birth_ranks, k, 0)
+          prev_covers = if !isnothing(W_tot) && haskey(slot.dark_residuals, k)
+            exact_definitely_positive(
+              real(exact_trace_overlap(W_tot, slot.dark_residuals[k]))
+            )
+          else
+            false
+          end
+          step_k = try_cover_expansion_at_order(
+            representation,
+            slot.families,
+            L0,
+            cp.Vhat,
+            known_k,
+            active_k,
+            rates_k,
+            prev_rank,
+            prev_covers,
+            W_tot,
+            obstructed,
+            augment,
+            min(k + 2, 5),
+          )
+          if !isnothing(step_k)
+            expanded = (cp, step_k)
+            break
+          end
+        end
+        isnothing(expanded) || break
+      end
+      isnothing(expanded) && rethrow()
+      cp_hit, step_hit = expanded
+      restore_slot_checkpoint!(slot, cp_hit, step_hit)
+      resume_cp = cp_hit
+    end
+  end
 end

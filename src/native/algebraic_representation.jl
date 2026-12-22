@@ -368,15 +368,110 @@ function algebraic_gauge_directions(
   return directions
 end
 
-function native_gauge_families(representation::AlgebraicLiouvilleRepresentation, L0)
-  max_deg = if all(s -> s.kind == LEVEL_SITE, representation.algebra.sites)
-    1
-  else
-    representation.gauge_degree
+const SymmetryKey = Tuple{Vector{Vector{Int}},Vector{Vector{Int}}}
+
+struct LazyPolynomialGaugeFamilies{D,I,M}
+  max_degree::Int
+  cache::Dict{Tuple{Int,SymmetryKey},NativeGaugeFamily{D,I,M}}
+end
+
+function ensure_degree_family!(
+  families::LazyPolynomialGaugeFamilies{D,I,M},
+  representation::AlgebraicLiouvilleRepresentation,
+  L0,
+  degree::Int;
+  charges::Vector{Vector{Int}}=Vector{Int}[],
+  parities::Vector{Vector{Int}}=Vector{Int}[],
+) where {D,I,M}
+  sym_key = (charges, parities)
+  return get!(families.cache, (degree, sym_key)) do
+    dirs = algebraic_gauge_directions(
+      representation, degree, L0; charges=charges, parities=parities
+    )
+    prev = degree > 1 ? get(families.cache, (degree - 1, sym_key), nothing) : nothing
+    if !isnothing(prev)
+      seen = Set{eltype(prev.directions)}(prev.directions)
+      kept = copy(prev.directions)
+      images = copy(prev.images)
+      for G in dirs
+        G in seen && continue
+        push!(seen, G)
+        comm = native_commutator(L0, G)
+        iszero(comm) && continue
+        push!(kept, G)
+        push!(images, native_kossakowski(representation, comm))
+      end
+      return NativeGaugeFamily{D,I,M}(kept, images, native_gauge_metric(representation, kept))
+    end
+    return native_gauge_family(representation, dirs, L0)
   end
-  return [
-    native_gauge_family(
-      representation, algebraic_gauge_directions(representation, degree), L0
-    ) for degree in 1:max_deg
-  ]
+end
+
+function native_static_step(
+  representation::AlgebraicLiouvilleRepresentation,
+  families::LazyPolynomialGaugeFamilies,
+  L0,
+  residual,
+  known::AbstractMatrix{<:Number},
+  active::AbstractMatrix{<:Number},
+  weights::AbstractVector{<:Number};
+  mode::Symbol=:minimal,
+  cover_target=nothing,
+)
+  charges, parities = slot_invariant_symmetries(
+    representation, L0, residual, known, active, cover_target
+  )
+  for degree in 1:(families.max_degree - 1)
+    family = ensure_degree_family!(
+      families, representation, L0, degree; charges=charges, parities=parities
+    )
+    try
+      return native_static_step(
+        representation,
+        family,
+        L0,
+        residual,
+        known,
+        active,
+        weights;
+        mode=mode,
+        cover_target=cover_target,
+      )
+    catch error
+      error isa Union{NativePositivityError,ParameterSignError} || rethrow()
+    end
+  end
+  last_family = ensure_degree_family!(
+    families, representation, L0, families.max_degree; charges=charges, parities=parities
+  )
+  return native_static_step(
+    representation,
+    last_family,
+    L0,
+    residual,
+    known,
+    active,
+    weights;
+    mode=mode,
+    cover_target=cover_target,
+  )
+end
+
+function native_gauge_families(representation::AlgebraicLiouvilleRepresentation, L0)
+  if is_pure_level_algebra(representation.algebra) &&
+    level_hilbert_dimension(representation.algebra) >= 3
+    return FiniteSylvesterFamily(representation, L0)
+  end
+  max_deg = is_pure_level_algebra(representation.algebra) ? 1 : representation.gauge_degree
+  charges = infer_u1_charges(representation.algebra, L0)
+  parities = infer_z2_parities(representation.algebra, L0)
+  first_family = native_gauge_family(
+    representation, algebraic_gauge_directions(representation, 1, charges, parities), L0
+  )
+  return LazyPolynomialGaugeFamilies(
+    max_deg,
+    Dict{Tuple{Int,SymmetryKey},typeof(first_family)}(
+      (1, (charges, parities)) => first_family,
+    ),
+  )
 end

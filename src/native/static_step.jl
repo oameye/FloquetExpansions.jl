@@ -111,12 +111,14 @@ end
 function native_order_step(
   representation::NativeRepresentation,
   families,
+  prosen_family,
   L0,
   residual,
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
   order::Int,
+  backtracked::Bool,
   mode::Symbol=:minimal,
   cover_target=nothing,
 )
