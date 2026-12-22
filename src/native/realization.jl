@@ -212,7 +212,7 @@ function floquet_expansion_impl(
   provenance::R,
 ) where {R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
-  coefficients = native_coefficients(generator, gauge.negative)
+  coefficients = native_coefficients(generator, gauge.negative, gauge.assumptions)
   data = try
     native_expansion_data(
       coefficients, gauge.algorithm, generator, order - 1, NATIVE_GAUGE_DEGREE

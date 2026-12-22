@@ -83,7 +83,7 @@ end
 VanVleck(; algorithm::ExpansionAlgorithm=HoriDeprit()) = VanVleck(algorithm)
 
 """
-    GKSLNormalForm(; algorithm=HoriDeprit(), negative=())
+    GKSLNormalForm(; algorithm=HoriDeprit(), negative=(), assumptions=())
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the
 van Vleck micromotion, chosen order by order so that every truncation of the effective generator
@@ -108,12 +108,17 @@ coefficients. The expansion is then computed exactly over the field of rational 
 those parameters, and the channel rates are rational functions. A complex parameter `α` enters
 as the two real parameters `real(α)` and `imag(α)`. The drive frequency may not appear in a
 coefficient. Every parameter and the drive frequency are taken positive, except those listed in
-`negative`, which are taken negative; [`positivity_conditions`](@ref) lists these signs.
+`negative`, which are taken negative.
 
-Every sign the construction decides must follow from these signs alone, so the result holds
-throughout the sign region. A sign that does not, such as that of `κ - γ`, throws an
-`ArgumentError`. The result holds wherever every [`regularity_conditions`](@ref) entry is
-nonzero: these are the irreducible denominators of the returned coefficients, and where they
+Additional strict linear homogeneous positivity assumptions may be passed through `assumptions`,
+for example `assumptions=(κ - γ,)` to restrict to the simplicial cone where `κ > γ > 0`.
+[`positivity_conditions`](@ref) lists the defining positive linear forms of the active sign cone
+together with the drive frequency.
+
+Every sign the construction decides must follow from the declared sign cone, so the result holds
+throughout that region. A sign that does not, such as that of `κ - γ` without an assumption,
+throws an `ArgumentError`. The result holds wherever every [`regularity_conditions`](@ref) entry
+is nonzero: these are the irreducible denominators of the returned coefficients, and where they
 are nonzero the GKSL form and the van Vleck spectrum extend from generic parameters by
 continuity.
 
@@ -127,8 +132,8 @@ continuity.
   write `4 // 5` rather than `0.8`. A symbolic coefficient must be a polynomial with integer
   powers of its parameters.
 - `order` must be at least `1`.
-- An order with no static gauge of polynomial degree at most three throws an `ArgumentError`;
-  lower the requested order.
+- An order that admits no positive static gauge with the available gauge engines throws an
+  `ArgumentError`; lower the requested order.
 - [`positive_completion`](@ref) throws on the result, which is already of GKSL form.
 
 # References
@@ -173,13 +178,28 @@ julia> channels(x)[2]
 𝒟[a * a - 2 * a' * a] => (2(F^2)*κ*(χ^2)) / (ω^4)
 ```
 """
-struct GKSLNormalForm{A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}}} <: Gauge
+struct GKSLNormalForm{
+  A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}},C<:Tuple{Vararg{Symbolics.Num}}
+} <: Gauge
   algorithm::A
   negative::N
+  assumptions::C
 end
 
-function GKSLNormalForm(; algorithm::ExpansionAlgorithm=HoriDeprit(), negative=())
-  return GKSLNormalForm(algorithm, Tuple(Symbolics.Num(p) for p in negative))
+function GKSLNormalForm(
+  algorithm::A, negative::N
+) where {A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}}}
+  return GKSLNormalForm{A,N,Tuple{}}(algorithm, negative, ())
+end
+
+function GKSLNormalForm(;
+  algorithm::ExpansionAlgorithm=HoriDeprit(), negative=(), assumptions=()
+)
+  return GKSLNormalForm(
+    algorithm,
+    Tuple(Symbolics.Num(p) for p in negative),
+    Tuple(Symbolics.Num(a) for a in assumptions),
+  )
 end
 
 """

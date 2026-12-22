@@ -49,7 +49,7 @@ The gauge whose micromotion is the van Vleck micromotion followed by a static si
 _Avoid_: calling it a van Vleck expansion or a positive completion; it changes the retained coefficients, and completion never does.
 
 **Sign region**:
-The orthant of symbolic parameters in which a GKSL normal form with symbolic coefficients holds: the drive frequency and every parameter positive, except those declared negative. Every sign decision of the construction must be fixed throughout it.
+The simplicial cone of symbolic parameters in which a GKSL normal form with symbolic coefficients holds: the drive frequency positive, every parameter positive except those declared negative, and any linear homogeneous positivity assumptions satisfied. Every sign decision of the construction must be fixed throughout it.
 
 **Expansion algorithm**:
 The procedure that computes the coefficients a gauge fixes. Algorithms for the same gauge produce identical retained effective components and micromotion; they differ only in intermediate quantities and cost.

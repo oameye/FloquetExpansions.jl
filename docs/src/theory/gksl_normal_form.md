@@ -126,19 +126,24 @@ polynomial degree. Families of increasing degree are tried in turn.
 The dark equation is an affine positive-semidefinite feasibility problem. It is solved in exact
 arithmetic in three steps:
 
-1. **Facial reduction.** A principal block of ``\Delta_n`` that no gauge direction touches must
-   already be positive semidefinite, and positivity then forces the rows over its kernel to
-   vanish. These linear constraints are imposed until none remain. An indefinite untouched block
-   proves that the family admits no solution.
-2. **Canonical section.** Within the constrained affine family the least-squares point in the frame
-   metric, of minimum gauge norm, is taken. If it is not positive semidefinite, rows of ``P_n`` are
-   cancelled in frame order wherever the constraints stay consistent.
+1. **Facial reduction.** Untouched dark blocks and common-kernel subspaces must already be
+   positive semidefinite, and positivity forces the rows over their kernels to vanish. These
+   linear constraints are imposed iteratively until none remain. An indefinite untouched block
+   produces a certified Farkas witness showing that the current family has no positive solution.
+2. **Exact positive selection.** Within the constrained affine family, the canonical section is
+   checked first. When it is not positive semidefinite, a primal-dual barrier search locates an
+   interior point (or a certified exposing face for further facial reduction) and rounds it to an
+   exact rational point on the positive semidefinite cone.
 3. **Certificate.** An exact rate-weighted ``LDL^\dagger`` factorization certifies
    ``P_n=\sum_j\gamma_j l_j l_j^\dagger`` with rational rates and no square roots. Its columns are
    the newborn amplitudes.
 
-The solution of the dark equation is not unique. The canonical section fixes one representative
-given the frame order, and the spectrum through the retained order does not depend on the choice.
+The solution of the dark equation is not unique. Choosing a lower-rank face at an earlier order
+``k < n`` can leave an active space too small to absorb a later obstruction at order ``n``. When
+a certified Farkas witness appears at order ``n``, the recurrence can revisit an earlier order
+``k < n`` and select a higher-rank interior point of its positive face so that the enlarged
+active space covers the obstruction, keeping the static similarity and micromotion exact through
+the retained order.
 
 ## Retained data and obstructions
 
@@ -146,11 +151,13 @@ The GKSL normal form and positive completion answer different questions. Complet
 retained van Vleck coefficient and chooses only the omitted orders. The normal form keeps the
 retained spectrum and changes the retained coefficients wherever some ``\mathcal S_n\neq0``,
 compensating in the micromotion. For a driven Kerr oscillator with loss the normal form equals
-the van Vleck coefficients through ``\epsilon^3``. At ``\epsilon^4`` a static gauge is needed and
-a channel ``a^2-2a^\dagger a`` is born.
+the van Vleck coefficients through ``\epsilon^3``. At ``\epsilon^4`` a channel ``a^2-2a^\dagger a``
+is born, and at ``\epsilon^6`` revisiting an earlier order opens the required dark directions so
+the normal form closes through ``\epsilon^6`` with an explicit polynomial static gauge.
 
-A static gauge of low polynomial degree need not exist at every order. For the same Kerr
-oscillator the dark equation at ``\epsilon^6`` has no solution in any family of degree at most
-three, so the normal form is available through ``\epsilon^5`` only. Such an obstruction is reported rather than approximated.
+Not every periodic generator admits a positive static gauge at every order; for example, a
+purely number-dephasing driven oscillator with vanishing ``H_0`` cannot lift a negative dark
+diagonal through ``[\mathcal L_0, \mathcal S]``. Such an obstruction is reported rather than
+approximated.
 
 See [Floquet expansion](@ref) for the user workflow.
