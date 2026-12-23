@@ -102,6 +102,17 @@ function flint_from_qq(::Type{Rational{I}}, q::Nemo.QQFieldElem) where {I<:Integ
   return Rational{I}(flint_from_zz(I, numerator(q)), flint_from_zz(I, denominator(q)))
 end
 
+"""
+    ExactSpectrahedra.flint_use_linear(::Type{T}, m::Int, n::Int) -> Bool
+
+Return `true` if exact linear-algebra operations on `m × n` matrices with element type `T`
+should dispatch to [`ExactSpectrahedra.flint_solve`](@ref),
+[`ExactSpectrahedra.flint_rref_solve`](@ref), [`ExactSpectrahedra.flint_nullspace`](@ref),
+and [`ExactSpectrahedra.flint_row_basis`](@ref) instead of generic Julia RREF.
+
+Extend this hook when adding a custom exact scalar field backed by a fraction-free or CAS
+linear solver.
+"""
 flint_use_linear(::Type, m::Int, n::Int) = false
 function flint_use_linear(::Type{<:Union{Rational,Complex{<:Rational}}}, m::Int, n::Int)
   return m >= 2 && n >= 2
@@ -274,6 +285,22 @@ function exact_mul_julia(A::AbstractMatrix{T}, B::AbstractMatrix{T}) where {T}
   return C
 end
 
+"""
+    exact_mul(A::AbstractMatrix, B::AbstractMatrix) -> Matrix
+    exact_mul(A::AbstractMatrix, x::AbstractVector) -> Vector
+    exact_mul(A::AbstractMatrix, B::AbstractMatrix, C::AbstractMatrix) -> Matrix
+
+Compute an exact matrix product, dispatching large rational products to Nemo/FLINT.
+
+# Examples
+
+```jldoctest
+julia> R = Rational{BigInt};
+
+julia> ExactSpectrahedra.exact_mul(R[1 2; 3 4], R[5; 6]) == R[17; 39]
+true
+```
+"""
 function exact_mul(A::AbstractMatrix{T}, B::AbstractMatrix{T}) where {T}
   size(A, 2) == size(B, 1) ||
     throw(DimensionMismatch("incompatible dimensions $(size(A)) and $(size(B))"))
@@ -332,6 +359,23 @@ function flint_mul(
   ]
 end
 
+"""
+    exact_solve(A::AbstractMatrix, B::AbstractVecOrMat)
+
+Solve the square full-rank exact linear system ``A X = B`` without mutating `A` or `B`.
+Throws `ArgumentError` if `A` is singular.
+
+# Examples
+
+```jldoctest
+julia> Q = Complex{Rational{BigInt}};
+
+julia> A = Q[1 1im; 0 2]; b = Q[3, 4];
+
+julia> A * ExactSpectrahedra.exact_solve(A, b) == b
+true
+```
+"""
 function exact_solve(A::AbstractMatrix{T}, B::AbstractVecOrMat{T}) where {T}
   n = size(A, 1)
   size(A, 2) == n || throw(DimensionMismatch("expected a square matrix, got $(size(A))"))
@@ -348,6 +392,13 @@ function exact_solve(A::AbstractMatrix{T}, B::AbstractVecOrMat{T}) where {T}
   return B isa AbstractVector ? M[:, n + 1] : M[:, (n + 1):(n + ncols)]
 end
 
+"""
+    ExactSpectrahedra.flint_solve(A::AbstractMatrix, B::AbstractVecOrMat)
+
+Backend hook called by [`exact_solve`](@ref) when [`ExactSpectrahedra.flint_use_linear`](@ref)
+returns `true`. Must return the exact solution to ``A X = B`` or throw `ArgumentError` when
+`A` is singular.
+"""
 function flint_solve(A::AbstractMatrix{R}, B::AbstractVecOrMat{R}) where {R<:Rational}
   n = size(A, 1)
   ncols = size(B, 2)
@@ -399,15 +450,56 @@ function exact_rref_solve_impl(
   return true, x, exact_columns(T, n, rref_nullspace_cols(M, pivots, n))
 end
 
+"""
+    exact_particular_solve(A::AbstractMatrix, b::AbstractVector) -> (ok::Bool, x::Vector)
+
+Find one exact solution `x` to ``A x = b`` without computing the nullspace of `A`.
+Returns `(false, zero_vector)` if the system is inconsistent.
+
+# Examples
+
+```jldoctest
+julia> R = Rational{BigInt};
+
+julia> ok, x = ExactSpectrahedra.exact_particular_solve(R[1 2; 2 4], R[3, 6]);
+
+julia> ok && R[1 2; 2 4] * x == R[3, 6]
+true
+```
+"""
 function exact_particular_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
   ok, x, _ = exact_rref_solve_impl(A, b, false)
   return ok, x
 end
 
+"""
+    exact_rref_solve(A::AbstractMatrix, b::AbstractVector) -> (ok::Bool, x::Vector, Z::Matrix)
+
+Solve the exact linear system ``A y = b``, returning a particular solution `x` and a matrix
+`Z` whose columns form an exact (LLL-reduced for rationals) basis of ``\\ker(A)``.
+Returns `ok == false` if the system has no solution.
+
+# Examples
+
+```jldoctest
+julia> R = Rational{BigInt};
+
+julia> ok, x, Z = ExactSpectrahedra.exact_rref_solve(R[1 2; 2 4], R[3, 6]);
+
+julia> ok && R[1 2; 2 4] * x == R[3, 6] && all(iszero, R[1 2; 2 4] * Z) && size(Z, 2) == 1
+true
+```
+"""
 function exact_rref_solve(A::AbstractMatrix{T}, b::AbstractVector{T}) where {T}
   return exact_rref_solve_impl(A, b, true)
 end
 
+"""
+    ExactSpectrahedra.flint_rref_solve(A::AbstractMatrix, b::AbstractVector, need_nullspace::Bool=true)
+
+Backend hook called by [`exact_rref_solve`](@ref) and [`exact_particular_solve`](@ref) when
+[`ExactSpectrahedra.flint_use_linear`](@ref) returns `true`. Returns `(ok, x, Z)`.
+"""
 function flint_rref_solve(
   A::AbstractMatrix{R}, b::AbstractVector{R}, need_nullspace::Bool=true
 ) where {R<:Rational}
@@ -451,6 +543,24 @@ function flint_rref_solve(
   return true, x, exact_columns(T, n, complex_null_from_real(real_cols))
 end
 
+"""
+    exact_nullspace(A::AbstractMatrix) -> Vector{Vector}
+
+Compute an exact basis of the right nullspace ``\\ker(A)``.
+
+# Examples
+
+```jldoctest
+julia> R = Rational{BigInt};
+
+julia> A = R[1 2 3; 2 4 6];
+
+julia> ker = ExactSpectrahedra.exact_nullspace(A);
+
+julia> length(ker) == 2 && all(v -> all(iszero, A * v), ker)
+true
+```
+"""
 function exact_nullspace(A::AbstractMatrix{T}) where {T}
   m, n = size(A)
   n == 0 && return Vector{T}[]
@@ -463,6 +573,12 @@ function exact_nullspace(A::AbstractMatrix{T}) where {T}
   return rref_nullspace_cols(M, pivots, n)
 end
 
+"""
+    ExactSpectrahedra.flint_nullspace(A::AbstractMatrix) -> Vector{Vector}
+
+Backend hook called by [`exact_nullspace`](@ref) when
+[`ExactSpectrahedra.flint_use_linear`](@ref) returns `true`.
+"""
 function flint_nullspace(A::AbstractMatrix{R}) where {R<:Rational}
   Zmat, _ = flint_rowwise_zz(A)
   r, N = Nemo.nullspace_right_rational(Zmat)
@@ -473,6 +589,22 @@ function flint_nullspace(A::AbstractMatrix{Complex{R}}) where {R<:Rational}
   return complex_null_from_real(flint_nullspace(realify_matrix(A)))
 end
 
+"""
+    exact_row_basis(A::AbstractMatrix) -> Vector{Int}
+
+Return pivot row indices forming a basis of the row space of `A`.
+
+# Examples
+
+```jldoctest
+julia> R = Rational{BigInt};
+
+julia> ExactSpectrahedra.exact_row_basis(R[1 2; 2 4; 0 1; 1 3])
+2-element Vector{Int64}:
+ 1
+ 3
+```
+"""
 function exact_row_basis(A::AbstractMatrix{T}) where {T}
   m, n = size(A)
   (m == 0 || n == 0) && return Int[]
@@ -481,6 +613,12 @@ function exact_row_basis(A::AbstractMatrix{T}) where {T}
   return exact_rref!(Mt, m)
 end
 
+"""
+    ExactSpectrahedra.flint_row_basis(A::AbstractMatrix) -> Vector{Int}
+
+Backend hook called by [`exact_row_basis`](@ref) when
+[`ExactSpectrahedra.flint_use_linear`](@ref) returns `true`.
+"""
 function flint_row_basis(A::AbstractMatrix{R}) where {R<:Rational}
   rk, Rmat = Nemo.rref(transpose(flint_to_qq(A)))
   rows = Int[]

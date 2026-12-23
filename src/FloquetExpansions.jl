@@ -1,6 +1,48 @@
 module FloquetExpansions
 
 using Reexport: @reexport
+using ExactSpectrahedra:
+  ExactSpectrahedra,
+  FarkasCertificate,
+  MaxRank,
+  MinNorm,
+  Spectrahedron,
+  certificate,
+  complex_null_from_real,
+  connected_components,
+  coordinates,
+  embed_subcolumns,
+  embed_submatrix,
+  exact_axpy!,
+  exact_columns,
+  exact_definitely_positive,
+  exact_hermitian_lyapunov,
+  exact_is_positive_definite,
+  exact_is_psd,
+  exact_ldl_or_witness,
+  exact_metric_mul,
+  exact_mul,
+  exact_mul_julia,
+  exact_nonzeros,
+  exact_nullspace,
+  exact_particular_solve,
+  exact_psd_factor,
+  exact_row_basis,
+  exact_scale_cols,
+  exact_solve,
+  exact_trace_product,
+  exact_zeros,
+  flint_nullspace,
+  flint_row_basis,
+  flint_rref_solve,
+  flint_solve,
+  hermitian_part,
+  isfeasible,
+  matrix,
+  matrix_connected_components,
+  realify_matrix,
+  realify_rhs,
+  unrealify_rhs
 using LinearAlgebra: LinearAlgebra
 using Nemo: Nemo
 using SciMLPublic: @public
@@ -30,7 +72,6 @@ include("expansion/bloch_feshbach.jl")
 include("gksl/floquet.jl")
 
 include("native/graded_channels.jl")
-include("native/flint_linalg.jl")
 include("native/exact_static_solve.jl")
 include("native/static_step.jl")
 include("native/operator_algebra.jl")
