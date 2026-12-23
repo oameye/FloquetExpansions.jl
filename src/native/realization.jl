@@ -79,7 +79,7 @@ function native_channel_operator(
       push!(terms, term * lift_monomial!(lift, monomial))
     end
   end
-  return SQA.simplify(sum(terms))
+  return SQA.simplify(sum(terms; init=zero(SQA.QAdd)))
 end
 
 function native_channels(
@@ -106,12 +106,12 @@ end
 function native_basis(
   data::NativeExpansionData, support::Vector{Int}, lift::CoefficientLift
 )
-  operators = [lift_monomial!(lift, data.representation.frame[k]) for k in support]
+  operators = SQA.QAdd[lift_monomial!(lift, data.representation.frame[k]) for k in support]
   return SQA.JumpBasis(operators)
 end
 
-function retained_amplitudes(channel::GradedChannel, N::Int)
-  return [
+function retained_amplitudes(channel::GradedChannel{T}, N::Int) where {T}
+  return Tuple{Int,Vector{T}}[
     (k - 1, c) for (k, c) in pairs(channel.coefficients) if k - 1 + channel.onset <= N
   ]
 end
@@ -205,14 +205,13 @@ function native_finite_generator(
   return isempty(terms) ? zero(SQA.SuperOperator) : SQA.expand_completeness(sum(terms))
 end
 
-function floquet_expansion_impl(
+function floquet_expansion_native(
+  coefficients,
   generator::PeriodicGenerator{SQA.SuperOperator},
   gauge::GKSLNormalForm,
   order::Int,
   provenance::R,
 ) where {R<:FloquetProvenance}
-  order >= 1 || throw(ArgumentError("order must be >= 1"))
-  coefficients = native_coefficients(generator, gauge.negative, gauge.assumptions)
   data = try
     native_expansion_data(
       coefficients, gauge.algorithm, generator, order - 1, NATIVE_GAUGE_DEGREE
@@ -229,13 +228,24 @@ function floquet_expansion_impl(
   return native_floquet_expansion(data, generator, gauge, provenance, coefficients)
 end
 
+function floquet_expansion_impl(
+  generator::PeriodicGenerator{SQA.SuperOperator},
+  gauge::GKSLNormalForm,
+  order::Int,
+  provenance::R,
+) where {R<:FloquetProvenance}
+  order >= 1 || throw(ArgumentError("order must be >= 1"))
+  coefficients = native_coefficients(generator, gauge.negative, gauge.assumptions)
+  return floquet_expansion_native(coefficients, generator, gauge, order, provenance)
+end
+
 function native_hamiltonian_series(
   data::NativeExpansionData, lift::CoefficientLift, wd::Symbolics.Num
 )
   terms = SQA.QAdd[
     reattach(lift_operator(lift, Hn), wd, n - 1) for (n, Hn) in pairs(data.recurrence.H)
   ]
-  return SQA.simplify(sum(terms))
+  return SQA.simplify(sum(terms; init=zero(SQA.QAdd)))
 end
 
 function native_floquet_expansion(
@@ -251,7 +261,9 @@ function native_floquet_expansion(
   lift = CoefficientLift(data.lowering, coefficients)
   effective = SQA.SuperOperator[lift_superoperator(lift, E) for E in data.recurrence.E]
   harmonics = native_micromotion_harmonics(data, gauge.algorithm, N)
-  micromotion = [lift_harmonics(lift, X, wd) for X in harmonics]
+  micromotion = PeriodicGenerator{SQA.SuperOperator}[
+    lift_harmonics(lift, X, wd) for X in harmonics
+  ]
   H = native_hamiltonian_series(data, lift, wd)
   jumps = native_channels(data, lift, wd, N)
   support = native_support(data)

@@ -12,7 +12,8 @@ coordinates ``x \in \mathbb{R}^d``:
 ```
 
 where ``P = P^\dagger`` and ``F_k = F_k^\dagger`` are ``n \times n`` Hermitian matrices
-over an exact ordered field ``\mathbb{K} = \mathbb{F}(i)`` (such as ``\mathbb{Q}(i)``).
+over an exact ordered field ``\mathbb{F}`` or its complexification ``\mathbb{K} = \mathbb{F}(i)``
+(such as ``\mathbb{Q}`` or ``\mathbb{Q}(i)``).
 
 ## Exact positivity certificates
 
@@ -31,8 +32,8 @@ alone. Conversely, if ``A`` is indefinite, Gaussian elimination produces an exac
 
 ## Farkas duality
 
-When ``\mathcal{S}`` is empty, strict infeasibility is certified by a Hermitian dual matrix
-``W \succeq 0`` satisfying
+When ``\mathcal{S}`` is empty and strong duality holds, strict infeasibility is certified
+by a Hermitian dual matrix ``W \succeq 0`` satisfying
 
 ```math
 \operatorname{tr}(W F_k) = 0 \quad (k = 1, \dots, d), \qquad \operatorname{tr}(W P) < 0.
@@ -43,16 +44,24 @@ Indeed, for any ``x \in \mathbb{R}^d``,
 ``C(x) \succeq 0`` because the trace inner product of two positive semidefinite matrices is
 nonnegative.
 
+Some infeasible spectrahedra are weakly infeasible: no strict separating ``W`` exists, yet
+every feasible point would have to lie in a face exposed by a nonzero ``W \succeq 0`` with
+``\operatorname{tr}(W F_k) = 0`` and ``\operatorname{tr}(W P) = 0``. Enforcing the
+resulting kernel equations ``C(x) U = 0`` (where ``U`` spans ``\operatorname{range}(W)``)
+then yields an inconsistent linear system, certifying infeasibility through facial
+reduction.
+
 ## Facial reduction
 
 Floating-point interior-point methods assume Slater's condition: the existence of a point
 ``x`` with ``C(x) \succ 0``. When every feasible matrix is singular, ``\mathcal{S}`` lies
 inside a proper boundary face of the positive semidefinite cone. Exact facial reduction
-(in the Borwein–Wolkowicz framework) identifies an exposing dual matrix ``W \succeq 0``
-with ``\operatorname{tr}(W F_k) = 0`` and ``\operatorname{tr}(W P) = 0``, enforces the
-exact linear equations ``C(x) U = 0`` on the range ``U`` of ``W``, and projects the pencil
-onto ``U^\perp``. Repeating this reduction finitely many times either restores strict
-feasibility on a lower-dimensional face or terminates with a Farkas infeasibility witness.
+(Borwein and Wolkowicz, 1981) identifies an exposing dual matrix ``W \succeq 0`` with
+``\operatorname{tr}(W F_k) = 0`` and ``\operatorname{tr}(W P) = 0``, enforces the exact
+linear equations ``C(x) U = 0`` on the range ``U`` of ``W``, and projects the pencil onto
+``U^\perp``. Repeating this reduction finitely many times either restores strict
+feasibility on a lower-dimensional face or terminates with a strict Farkas or exposing-face
+infeasibility certificate.
 
 For constructing spectrahedra and reading certificates in code, see
 [Spectrahedra](@ref exact-spectrahedra-manual).

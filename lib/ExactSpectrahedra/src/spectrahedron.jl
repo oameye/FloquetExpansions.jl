@@ -2,9 +2,11 @@
     FarkasCertificate{T}
 
 Exact dual witness certifying that a [`Spectrahedron`](@ref) has no positive semidefinite
-point. Carries `witness` (``W \\succeq 0`` with ``\\operatorname{tr}(W F_k) = 0`` and
-``\\operatorname{tr}(W P) < 0``), factor columns `obstructed` spanning the range of `W`,
-and the solver `stage` symbol. See [Spectrahedra and facial reduction](@ref exact-spectrahedra-theory).
+point. Carries `witness` (``W \\succeq 0`` with ``\\operatorname{tr}(W F_k) = 0`` and either
+``\\operatorname{tr}(W P) < 0`` for a strict Farkas separation or
+``\\operatorname{tr}(W P) = 0`` for a facial-reduction exposing witness whose induced kernel
+equations have no solution), factor columns `obstructed` spanning the range of `W`, and the
+solver `stage` symbol. See [Spectrahedra and facial reduction](@ref exact-spectrahedra-theory).
 
 See also [`certificate`](@ref), [`solve`](@ref).
 """
@@ -39,7 +41,7 @@ end
 function exact_eval_pencil(
   Pb::AbstractMatrix{T}, Fa::AbstractVector{<:AbstractMatrix{T}}, u::AbstractVector
 ) where {T}
-  P = copy(Matrix{T}(Pb))
+  P = Matrix{T}(Pb)
   for (c, val) in pairs(u)
     exact_axpy!(P, val, Fa[c])
   end
@@ -49,6 +51,7 @@ end
 function exact_linear_combination(
   Fa::AbstractVector{<:AbstractMatrix{T}}, u::AbstractVector
 ) where {T}
+  isempty(Fa) && throw(ArgumentError("direction list must be nonempty"))
   m = size(Fa[1], 1)
   return exact_eval_pencil(exact_zeros(T, m, m), Fa, u)
 end
@@ -77,7 +80,7 @@ function exact_zero_singletons(P::AbstractMatrix{T}, F::Vector{Matrix{T}}) where
       w[i] = one(T)
       throw(
         InfeasibleSpectrahedronError(
-          "the gauge family cannot lift a negative untouched dark diagonal",
+          "spectrahedron has a negative fixed diagonal entry",
           exact_rank1_farkas(w, :zero_singleton),
         ),
       )
@@ -94,8 +97,8 @@ function exact_fixed_block(n::Int, F::Vector{Matrix{T}}) where {T}
 end
 
 function exact_subspace_kernel_or_throw(
-  P_sub::AbstractMatrix{T}, lift_vec::Function, ::Type{R}, stage::Symbol, message::String
-) where {T,R}
+  P_sub::AbstractMatrix{T}, lift_vec::F, ::Type{R}, stage::Symbol, message::String
+) where {F,T,R}
   status, M_sub, _, w_sub = exact_ldl_or_witness(P_sub, R)
   if status !== :psd
     cert = status === :indefinite ? exact_rank1_farkas(lift_vec(w_sub), stage) : nothing
@@ -116,7 +119,7 @@ function exact_common_kernel_subspace(
     nz_rows = Int[i for i in 1:n if any(!iszero, view(Fk, i, :))]
     isempty(nz_rows) && continue
     any_nz = true
-    B = exact_mul(Matrix{T}(Fk[nz_rows, :]), U)
+    B = exact_mul(Matrix{T}(view(Fk, nz_rows, :)), U)
     all(iszero, B) && continue
     ker = exact_nullspace(B)
     isempty(ker) && return exact_zeros(T, n, 0)
@@ -130,7 +133,7 @@ function exact_common_kernel_subspace(
     v -> exact_mul(U_final, v),
     R,
     :common_kernel,
-    "the gauge family cannot lift an indefinite common-kernel dark block",
+    "spectrahedron has an indefinite common-kernel block",
   )
   return exact_columns(T, n, lifted)
 end
@@ -144,18 +147,20 @@ function exact_null_constraints(
   rows = Vector{R}[]
   rhs = R[]
   PU = exact_mul(P, U)
-  FUs = [exact_mul(Fk, U) for Fk in F]
+  FUs = Matrix{T}[exact_mul(Fk, U) for Fk in F]
   for j in 1:k, i in 1:n
     v0 = PU[i, j]
-    re_row = R[real(FUs[c][i, j]) for c in 1:d]
-    if !iszero(real(v0)) || any(!iszero, re_row)
-      push!(rows, re_row)
-      push!(rhs, -real(v0))
+    re0 = real(v0)
+    if !iszero(re0) || any(FU -> !iszero(real(FU[i, j])), FUs)
+      push!(rows, R[real(FUs[c][i, j]) for c in 1:d])
+      push!(rhs, -re0)
     end
-    im_row = R[imag(FUs[c][i, j]) for c in 1:d]
-    if !iszero(imag(v0)) || any(!iszero, im_row)
-      push!(rows, im_row)
-      push!(rhs, -imag(v0))
+    if !(T <: Real)
+      im0 = imag(v0)
+      if !iszero(im0) || any(FU -> !iszero(imag(FU[i, j])), FUs)
+        push!(rows, R[imag(FUs[c][i, j]) for c in 1:d])
+        push!(rhs, -im0)
+      end
     end
   end
   isempty(rows) && return exact_zeros(R, 0, d), R[]
@@ -179,12 +184,19 @@ function exact_apply_subspace_constraints(
   isempty(rhs) && return false, P, F, x0, Z
   ok, dx, W = exact_rref_solve(A, rhs)
   if !ok
-    cert = FarkasCertificate{T}(
-      hermitian_part(exact_mul(U, Matrix(U'))), Matrix{T}(U), stage
-    )
+    cert = if isempty(F)
+      st, _, _, w = exact_ldl_or_witness_safe(P, R)
+      if st === :indefinite
+        exact_rank1_farkas(w, stage)
+      else
+        FarkasCertificate{T}(hermitian_part(exact_mul(U, Matrix(U'))), Matrix{T}(U), stage)
+      end
+    else
+      FarkasCertificate{T}(hermitian_part(exact_mul(U, Matrix(U'))), Matrix{T}(U), stage)
+    end
     throw(
       InfeasibleSpectrahedronError(
-        "the gauge family cannot clear rows coupled to a vanishing dark kernel", cert
+        "spectrahedron cannot satisfy the vanishing-kernel face equations", cert
       ),
     )
   end
@@ -200,7 +212,7 @@ function exact_facial_constraints(
   P0::AbstractMatrix{T}, F0::Vector{Matrix{T}}, x0::Vector{R}, Z0::Matrix{R}, ::Type{R}
 ) where {T,R}
   n = size(P0, 1)
-  P = copy(Matrix{T}(P0))
+  P = Matrix{T}(P0)
   F = Matrix{T}[copy(Fk) for Fk in F0]
   x = copy(x0)
   Z = copy(Z0)
@@ -219,11 +231,11 @@ function exact_facial_constraints(
     block = exact_fixed_block(n, F)
     if !isempty(block)
       lifted = exact_subspace_kernel_or_throw(
-        Matrix{T}(P[block, block]),
+        Matrix{T}(view(P, block, block)),
         v -> embed_subvector(v, block, n),
         R,
         :fixed_block,
-        "the gauge family cannot lift an indefinite untouched dark block",
+        "spectrahedron has an indefinite fixed block",
       )
       if !isempty(lifted)
         changed, P, F, x, Z = exact_apply_subspace_constraints(
@@ -279,10 +291,10 @@ function exact_affine_section(
   gauge_metric::AbstractMatrix{R},
 ) where {T,R}
   d = length(F)
-  d == 0 && return copy(x0), copy(Matrix{T}(P0)), exact_zeros(R, size(Z, 1), 0)
+  d == 0 && return copy(x0), hermitian_part(P0), exact_zeros(R, size(Z, 1), 0)
   M, rhs = exact_normal_equations(P0, F, metric, R)
   ok, u0, K = exact_rref_solve(M, rhs)
-  ok || throw(ArgumentError("inconsistent normal equations in exact static slot"))
+  ok || throw(ArgumentError("inconsistent normal equations in affine section"))
   ZK = exact_mul(Z, K)
   x = exact_reproject_kernel(x0 + exact_mul(Z, u0), ZK, gauge_metric)
   return x, exact_eval_pencil(P0, F, u0), ZK
@@ -364,7 +376,12 @@ function exact_lift_along_direction(
   P::AbstractMatrix{T}, D::AbstractMatrix{T}, ::Type{R}, shrink::Bool=true
 ) where {T,R}
   exact_is_positive_definite_safe(D, R) || return nothing
-  bound = exact_matrix_majorant(P, R)
+  bound = try
+    exact_matrix_majorant(P, R)
+  catch error
+    is_sign_error(error) && return nothing
+    rethrow()
+  end
   t = if iszero(bound)
     one(R)
   elseif R <: Rational
@@ -421,15 +438,25 @@ function exact_algebraic_psd_lift(
   end
   Id = Matrix{T}(LinearAlgebra.I, m, m)
   targets = Matrix{T}[Id]
-  G_diag = exact_zeros(T, m, m)
-  for i in 1:m
-    row_sum = (R <: Rational ? one(R) : zero(R)) + gershgorin_row_sum(Pb, i, R)
-    iszero(row_sum) && (row_sum = one(R))
-    G_diag[i, i] = T(row_sum)
+  G_diag = try
+    G_tmp = exact_zeros(T, m, m)
+    for i in 1:m
+      row_sum = (R <: Rational ? one(R) : zero(R)) + gershgorin_row_sum(Pb, i, R)
+      iszero(row_sum) && (row_sum = one(R))
+      G_tmp[i, i] = T(row_sum)
+    end
+    G_tmp
+  catch error
+    is_sign_error(error) || rethrow()
+    nothing
   end
-  push!(targets, G_diag)
-  if !isnothing(target_bonus)
-    push!(targets, hermitian_part(G_diag + target_bonus))
+  if !isnothing(G_diag)
+    push!(targets, G_diag)
+    if !isnothing(target_bonus)
+      push!(targets, hermitian_part(G_diag + target_bonus))
+    end
+  elseif !isnothing(target_bonus)
+    push!(targets, hermitian_part(Id + target_bonus))
   end
   M, _ = exact_normal_equations(exact_zeros(T, m, m), Fa, LinearAlgebra.I, R)
   for target in targets
@@ -443,11 +470,10 @@ function exact_algebraic_psd_lift(
   return nothing
 end
 
-float_matrix(M::AbstractMatrix{Complex{R}}) where {R<:Rational} = Matrix{ComplexF64}(M)
+float_matrix(M::AbstractMatrix) = Matrix{ComplexF64}(M)
 
-function float_hermitian_vec(M::AbstractMatrix{ComplexF64})
+function float_hermitian_vec!(out::AbstractVector{Float64}, M::AbstractMatrix{ComplexF64})
   m = size(M, 1)
-  out = Vector{Float64}(undef, m * m)
   idx = 1
   for i in 1:m
     out[idx] = real(M[i, i])
@@ -462,17 +488,28 @@ function float_hermitian_vec(M::AbstractMatrix{ComplexF64})
   return out
 end
 
+function float_hermitian_vec(M::AbstractMatrix{ComplexF64})
+  m = size(M, 1)
+  return float_hermitian_vec!(Vector{Float64}(undef, m * m), M)
+end
+
 function float_normalized_basis(F::Vector{Matrix{ComplexF64}})
   d = length(F)
   d == 0 && return Int[], Float64[]
   m = size(F[1], 1)
   norms = Vector{Float64}(undef, d)
   V = zeros(Float64, m * m, d)
+  v = Vector{Float64}(undef, m * m)
   for k in 1:d
-    v = float_hermitian_vec(F[k])
+    float_hermitian_vec!(v, F[k])
     nrm = LinearAlgebra.norm(v)
     norms[k] = nrm
-    nrm > 1.0e-14 && (V[:, k] = v ./ nrm)
+    if nrm > 1.0e-14
+      inv_nrm = inv(nrm)
+      for i in eachindex(v)
+        V[i, k] = v[i] * inv_nrm
+      end
+    end
   end
   qrF = LinearAlgebra.qr(V, LinearAlgebra.ColumnNorm())
   r_diag = abs.(LinearAlgebra.diag(qrF.R))
@@ -482,16 +519,70 @@ function float_normalized_basis(F::Vector{Matrix{ComplexF64}})
   return kept, Float64[norms[i] for i in kept]
 end
 
-function float_eval_pencil(
-  P::Matrix{ComplexF64}, F::Vector{Matrix{ComplexF64}}, u::AbstractVector{<:Real}
+function float_eval_pencil!(
+  M::Matrix{ComplexF64},
+  P::Matrix{ComplexF64},
+  F::Vector{Matrix{ComplexF64}},
+  u::AbstractVector{<:Real},
 )
-  M = copy(P)
+  copyto!(M, P)
   for (k, uk) in pairs(u)
     uk_f = Float64(uk)
     uk_f == 0.0 && continue
     LinearAlgebra.axpy!(uk_f, F[k], M)
   end
-  return 0.5 .* (M .+ M')
+  m = size(M, 1)
+  for j in 1:m
+    M[j, j] = ComplexF64(real(M[j, j]), 0.0)
+    for i in (j + 1):m
+      v = 0.5 * (M[i, j] + conj(M[j, i]))
+      M[i, j] = v
+      M[j, i] = conj(v)
+    end
+  end
+  return M
+end
+
+function float_eval_pencil(
+  P::Matrix{ComplexF64}, F::Vector{Matrix{ComplexF64}}, u::AbstractVector{<:Real}
+)
+  return float_eval_pencil!(similar(P), P, F, u)
+end
+
+function barrier_dual_matrix(ch, μ::Float64, m::Int)
+  LinearAlgebra.issuccess(ch) || return zeros(ComplexF64, m, m)
+  Linv = inv(ch.L)
+  return μ * (Linv' * Linv)
+end
+
+function barrier_objective(
+  M_buf::Matrix{ComplexF64},
+  P::Matrix{ComplexF64},
+  F::Vector{Matrix{ComplexF64}},
+  c_lin::Vector{Float64},
+  Q_quad::Matrix{Float64},
+  phase1::Bool,
+  u_vec::Vector{Float64},
+  s_try::Float64,
+  μ_cur::Float64,
+)
+  m = size(P, 1)
+  float_eval_pencil!(M_buf, P, F, u_vec)
+  if phase1
+    for i in 1:m
+      M_buf[i, i] += s_try
+    end
+  end
+  ch = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M_buf); check=false)
+  LinearAlgebra.issuccess(ch) || return Inf, ch
+  logdet_M = 2.0 * sum(i -> log(real(ch.U[i, i])), 1:m)
+  obj_val = if phase1
+    s_try - μ_cur * logdet_M + 1.0e-10 * LinearAlgebra.dot(u_vec, u_vec)
+  else
+    LinearAlgebra.dot(c_lin, u_vec) + 0.5 * LinearAlgebra.dot(u_vec, Q_quad, u_vec) -
+    μ_cur * logdet_M
+  end
+  return obj_val, ch
 end
 
 function barrier_solve(
@@ -509,43 +600,42 @@ function barrier_solve(
   m = size(P, 1)
   d = length(F)
   u = copy(u_init)
-  ev0 = LinearAlgebra.eigmin(LinearAlgebra.Hermitian(float_eval_pencil(P, F, u)))
+  M_buf = Matrix{ComplexF64}(undef, m, m)
+  W_buf = Matrix{ComplexF64}(undef, m, m)
+  tmp_buf = Matrix{ComplexF64}(undef, m, m)
+  float_eval_pencil!(M_buf, P, F, u)
+  ev0 = LinearAlgebra.eigmin(LinearAlgebra.Hermitian(M_buf))
   s = phase1 ? max(0.25, -ev0 + 0.5) : 0.0
   μ = μ_init
   dim = phase1 ? d + 1 : d
   G_mat = Matrix{Float64}(undef, m * m, dim)
-  last_Y = zeros(ComplexF64, m, m)
+  g = Vector{Float64}(undef, dim)
+  H = Matrix{Float64}(undef, dim, dim)
+  u_try = Vector{Float64}(undef, d)
 
-  function objective(u_try::Vector{Float64}, s_try::Float64, μ_cur::Float64)
-    M = float_eval_pencil(P, F, u_try)
-    if phase1
-      for i in 1:m
-        M[i, i] += s_try
-      end
-    end
-    ch = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(M); check=false)
-    LinearAlgebra.issuccess(ch) || return Inf, ch
-    logdet_M = 2.0 * sum(i -> log(real(ch.U[i, i])), 1:m)
-    val = if phase1
-      s_try - μ_cur * logdet_M + 1.0e-10 * LinearAlgebra.dot(u_try, u_try)
-    else
-      LinearAlgebra.dot(c_lin, u_try) + 0.5 * LinearAlgebra.dot(u_try, Q_quad * u_try) -
-      μ_cur * logdet_M
-    end
-    return val, ch
-  end
-
+  val0, ch0 = barrier_objective(M_buf, P, F, c_lin, Q_quad, phase1, u, s, μ)
+  last_ch = ch0
+  last_μ = μ
   for outer in 1:n_outer
-    val, ch = objective(u, s, μ)
+    val, ch = if outer == 1
+      (val0, ch0)
+    else
+      barrier_objective(M_buf, P, F, c_lin, Q_quad, phase1, u, s, μ)
+    end
+    if isfinite(val)
+      last_ch = ch
+      last_μ = μ
+    end
     for _ in 1:n_inner
       isfinite(val) || break
       Linv = inv(ch.L)
-      last_Y = μ * (Linv' * Linv)
-      g = zeros(Float64, dim)
+      last_ch = ch
+      last_μ = μ
       for k in 1:d
-        W_k = Linv * F[k] * Linv'
-        G_mat[:, k] = float_hermitian_vec(W_k)
-        tr_k = real(LinearAlgebra.tr(W_k))
+        LinearAlgebra.mul!(tmp_buf, Linv, F[k])
+        LinearAlgebra.mul!(W_buf, tmp_buf, Linv')
+        float_hermitian_vec!(view(G_mat, :, k), W_buf)
+        tr_k = real(LinearAlgebra.tr(W_buf))
         g[k] = if phase1
           -μ * tr_k + 2.0e-10 * u[k]
         else
@@ -553,11 +643,12 @@ function barrier_solve(
         end
       end
       if phase1
-        W_s = Linv * Linv'
-        G_mat[:, d + 1] = float_hermitian_vec(W_s)
-        g[d + 1] = 1.0 - μ * real(LinearAlgebra.tr(W_s))
+        LinearAlgebra.mul!(W_buf, Linv, Linv')
+        float_hermitian_vec!(view(G_mat, :, d + 1), W_buf)
+        g[d + 1] = 1.0 - μ * real(LinearAlgebra.tr(W_buf))
       end
-      H = μ * (G_mat' * G_mat)
+      LinearAlgebra.mul!(H, G_mat', G_mat)
+      LinearAlgebra.rmul!(H, μ)
       if phase1
         for k in 1:d
           H[k, k] += 2.0e-10
@@ -569,34 +660,49 @@ function barrier_solve(
           H[k, k] += 1.0e-12
         end
       end
-      step = try
-        -(LinearAlgebra.cholesky(LinearAlgebra.Hermitian(H)) \ g)
-      catch
-        -(H + 1.0e-8 * LinearAlgebra.I) \ g
+      ch_H = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(H); check=false)
+      step = if LinearAlgebra.issuccess(ch_H)
+        -(ch_H \ g)
+      else
+        for k in 1:dim
+          H[k, k] += 1.0e-8
+        end
+        -(H \ g)
       end
       dec = -LinearAlgebra.dot(g, step)
       dec <= 1.0e-12 && break
       t = 1.0
       while t > 1.0e-12
-        u_try = u .+ t .* step[1:d]
+        for k in 1:d
+          u_try[k] = u[k] + t * step[k]
+        end
         s_try = phase1 ? s + t * step[d + 1] : 0.0
-        v_try, ch_try = objective(u_try, s_try, μ)
+        v_try, ch_try = barrier_objective(
+          M_buf, P, F, c_lin, Q_quad, phase1, u_try, s_try, μ
+        )
         if v_try <= val - 1.0e-4 * t * dec
-          u, s, val, ch = u_try, s_try, v_try, ch_try
+          copyto!(u, u_try)
+          s, val, ch = s_try, v_try, ch_try
+          last_ch, last_μ = ch_try, μ
           break
         end
         t *= 0.5
       end
       t <= 1.0e-12 && break
-      phase1 && s < -1.0e-6 && return :feasible, u, s, last_Y
+      phase1 &&
+        s < -1.0e-6 &&
+        return :feasible, u, s, barrier_dual_matrix(last_ch, last_μ, m)
     end
     if phase1
-      s < -1.0e-9 && return :feasible, u, s, last_Y
-      s - μ * m > 1.0e-6 && outer >= 4 && return :infeasible, u, s, last_Y
+      s < -1.0e-9 && return :feasible, u, s, barrier_dual_matrix(last_ch, last_μ, m)
+      s - μ * m > 1.0e-6 &&
+        outer >= 4 &&
+        return :infeasible, u, s, barrier_dual_matrix(last_ch, last_μ, m)
     end
     μ *= μ_factor
     μ < 1.0e-12 && break
   end
+  last_Y = barrier_dual_matrix(last_ch, last_μ, m)
   if phase1
     status = s < -1.0e-10 ? :feasible : (s > 1.0e-6 ? :infeasible : :boundary)
     return status, u, s, last_Y
@@ -604,12 +710,15 @@ function barrier_solve(
   return :ok, u, 0.0, last_Y
 end
 
+function exact_check_psd(M::AbstractMatrix{T}, ::Type{R}, strict_pd::Bool) where {T,R}
+  return strict_pd ? exact_is_positive_definite(M, R) : exact_is_psd(M, R)
+end
+
 function exact_coordinate_polish!(
   u::Vector{R}, Pb::AbstractMatrix{T}, Fa::Vector{Matrix{T}}, strict_pd::Bool
 ) where {T,R<:Rational}
   d = length(u)
   P_cur = exact_eval_pencil(Pb, Fa, u)
-  check_psd = strict_pd ? exact_is_positive_definite : exact_is_psd
   for k in sortperm(1:d; by=k -> denominator(u[k]), rev=true)
     denominator(u[k]) <= 1 && continue
     cur = u[k]
@@ -619,16 +728,16 @@ function exact_coordinate_polish!(
       step = R(1, max(2, denominator(cur)))
       for _ in 1:6
         trial = bounds[idx] + sgn * step
-        P_try = hermitian_part(exact_axpy!(copy(P_cur), trial - cur, Fk))
-        check_psd(P_try, R) || break
+        P_try = exact_axpy!(copy(P_cur), trial - cur, Fk)
+        exact_check_psd(P_try, R, strict_pd) || break
         bounds[idx] = trial
         step *= 2
       end
     end
     cand = simplest_rational(bounds[1], bounds[2])
     if cand != cur
-      P_try = hermitian_part(exact_axpy!(copy(P_cur), cand - cur, Fk))
-      if check_psd(P_try, R)
+      P_try = exact_axpy!(copy(P_cur), cand - cur, Fk)
+      if exact_check_psd(P_try, R, strict_pd)
         u[k] = cand
         P_cur = P_try
       end
@@ -661,12 +770,11 @@ function exact_round_and_certify(
 ) where {T,R<:Rational}
   all(isfinite, u_num) || return nothing
   I = typeof(numerator(zero(R)))
-  check_psd = strict_pd ? exact_is_positive_definite : exact_is_psd
   margin = strict_pd ? 1.0e-12 : -1.0e-11
   for tol in (0.5, 0.1, 0.02, 1.0e-3, 1.0e-5, 1.0e-7, 1.0e-10, 1.0e-13)
-    cand = R[rationalize(I, x; tol=tol) for x in u_num]
+    cand = R[rationalize(I, x; tol) for x in u_num]
     (tol >= 1.0e-7 && !float_is_pd_margin(Pf, Ff, cand, margin)) && continue
-    if check_psd(exact_eval_pencil(Pb, Fa, cand), R)
+    if exact_check_psd(exact_eval_pencil(Pb, Fa, cand), R, strict_pd)
       return exact_coordinate_polish!(cand, Pb, Fa, strict_pd)
     end
   end
@@ -684,7 +792,7 @@ function exact_certify_dual_certificate(
   m = size(Pb, 1)
   d = length(Fa)
   two = one(R) + one(R)
-  A = exact_zeros(R, strict_negative ? d : d + 1, m * m)
+  A = exact_zeros(R, strict_negative ? d : d + 1, hermitian_dim(m, T))
   for i in 1:d
     pack_hermitian_vector!(view(A, i, :), Fa[i], two)
   end
@@ -697,7 +805,7 @@ function exact_certify_dual_certificate(
   all(isfinite, coords_f) || return nothing
   I = typeof(numerator(zero(R)))
   for tol in (0.1, 1.0e-2, 1.0e-4, 1.0e-7, 1.0e-11)
-    coords = R[rationalize(I, x; tol=tol) for x in coords_f]
+    coords = R[rationalize(I, x; tol) for x in coords_f]
     all(iszero, coords) && continue
     W = exact_linear_combination(W_basis, coords)
     status, cols, _, _ = exact_ldl_or_witness(W, R)
@@ -713,11 +821,20 @@ function exact_certify_dual_certificate(
   return nothing
 end
 
+function rational_entry(::Type{R}, z::ComplexF64, tol::Float64) where {R<:Rational}
+  I = typeof(numerator(zero(R)))
+  return rationalize(I, real(z); tol)
+end
+
+function rational_entry(::Type{Complex{R}}, z::ComplexF64, tol::Float64) where {R<:Rational}
+  I = typeof(numerator(zero(R)))
+  return Complex{R}(rationalize(I, real(z); tol), rationalize(I, imag(z); tol))
+end
+
 function exact_snap_minimal_face(
   P_cur::AbstractMatrix{T}, Fa::Vector{Matrix{T}}, u_cur::Vector{R}, ::Type{R}
 ) where {T,R<:Rational}
   m = size(P_cur, 1)
-  I = typeof(numerator(zero(R)))
   ev = LinearAlgebra.eigen(LinearAlgebra.Hermitian(float_matrix(P_cur)))
   scale = max(1.0, maximum(abs, ev.values))
   for cutoff in (1.0e-4, 1.0e-6, 1.0e-8)
@@ -727,12 +844,7 @@ function exact_snap_minimal_face(
     M_f = Matrix{ComplexF64}(transpose(ev.vectors[:, small]))
     qrF = LinearAlgebra.qr(M_f, LinearAlgebra.ColumnNorm())
     M_rref = M_f[:, qrF.p[1:k_small]] \ M_f
-    U_rat = T[
-      T(
-        rationalize(I, real(M_rref[j, i]); tol=2.0e-4),
-        rationalize(I, imag(M_rref[j, i]); tol=2.0e-4),
-      ) for i in 1:m, j in 1:k_small
-    ]
+    U_rat = T[rational_entry(T, M_rref[j, i], 2.0e-4) for i in 1:m, j in 1:k_small]
     A, rhs = exact_null_constraints(P_cur, Fa, U_rat, R)
     isempty(rhs) && continue
     ok, du = exact_particular_solve(A, rhs)
@@ -778,9 +890,13 @@ function exact_boundary_face_search(
   if !isnothing(sub_cert)
     W_comb = hermitian_part(cert.witness + exact_mul(Q, sub_cert.witness, Qt))
     obs_comb = hcat(cert.obstructed, exact_mul(Q, sub_cert.obstructed))
-    return nothing, FarkasCertificate{T}(W_comb, obs_comb, sub_cert.stage)
+    if all(Fk -> iszero(exact_trace_product(W_comb, Fk)), Fa) &&
+      exact_definitely_negative(real(exact_trace_product(W_comb, Pb)))
+      return nothing, FarkasCertificate{T}(W_comb, obs_comb, sub_cert.stage)
+    end
+    return nothing, cert
   end
-  return nothing, cert
+  return nothing, nothing
 end
 
 function exact_numeric_psd_search(
@@ -795,6 +911,17 @@ function exact_numeric_psd_search(
 end
 
 function exact_numeric_psd_search(
+  Pb::AbstractMatrix{R},
+  Fa::Vector{Matrix{R}},
+  ::Type{R},
+  mode::Symbol=:minimal,
+  cover_target::Union{Nothing,Matrix{R}}=nothing,
+  gauge_Q::Union{Nothing,Matrix{Float64}}=nothing,
+) where {R<:Rational}
+  return exact_numeric_psd_search_impl(Pb, Fa, R, mode, cover_target, gauge_Q)
+end
+
+function exact_numeric_psd_search(
   Pb::AbstractMatrix{Complex{R}},
   Fa::Vector{Matrix{Complex{R}}},
   ::Type{R},
@@ -802,6 +929,17 @@ function exact_numeric_psd_search(
   cover_target::Union{Nothing,Matrix{Complex{R}}}=nothing,
   gauge_Q::Union{Nothing,Matrix{Float64}}=nothing,
 ) where {R<:Rational}
+  return exact_numeric_psd_search_impl(Pb, Fa, R, mode, cover_target, gauge_Q)
+end
+
+function exact_numeric_psd_search_impl(
+  Pb::AbstractMatrix{T},
+  Fa::Vector{Matrix{T}},
+  ::Type{R},
+  mode::Symbol=:minimal,
+  cover_target::Union{Nothing,Matrix{T}}=nothing,
+  gauge_Q::Union{Nothing,Matrix{Float64}}=nothing,
+) where {T,R<:Rational}
   d = length(Fa)
   d == 0 && return nothing, nothing
   Pf_raw = float_matrix(Pb)
@@ -886,17 +1024,18 @@ function exact_compress_pencil(
   d <= 2 && return F_act, Z_act, Z_zero
   supp = exact_support_indices(P_fac, F_act)
   m = length(supp)
-  if !(R <: Rational) && d <= max(4, m * m)
+  hdim = hermitian_dim(m, T)
+  if !(R <: Rational) && d <= max(4, hdim)
     return F_act, Z_act, Z_zero
   end
-  V_full = exact_zeros(R, m * m, d)
+  V_full = exact_zeros(R, hdim, d)
   for (k, Fk) in pairs(F_act)
     pack_hermitian_vector!(view(V_full, :, k), view(Fk, supp, supp))
   end
-  nz_rows = Int[r for r in 1:(m * m) if any(!iszero, view(V_full, r, :))]
+  nz_rows = Int[r for r in 1:hdim if any(!iszero, view(V_full, r, :))]
   isempty(nz_rows) &&
     return Matrix{T}[], exact_zeros(R, size(Z_act, 1), 0), hcat(Z_zero, Z_act)
-  V = V_full[nz_rows, :]
+  V = length(nz_rows) == hdim ? V_full : V_full[nz_rows, :]
   basis_cols = exact_row_basis(Matrix(transpose(V)))
   length(basis_cols) == d && return F_act, Z_act, Z_zero
   ker = exact_nullspace(V)
@@ -923,9 +1062,9 @@ function exact_psd_search(
   d == 0 && return nothing, nothing
   active = exact_support_indices(P_cur, F_cur)
   isempty(active) && return copy(x_cur), nothing
-  Pb = Matrix{T}(P_cur[active, active])
-  Fa = Matrix{T}[Matrix{T}(Fk[active, active]) for Fk in F_cur]
-  W_sub = isnothing(cover_target) ? nothing : Matrix{T}(cover_target[active, active])
+  Pb = Matrix{T}(view(P_cur, active, active))
+  Fa = Matrix{T}[Matrix{T}(view(Fk, active, active)) for Fk in F_cur]
+  W_sub = isnothing(cover_target) ? nothing : Matrix{T}(view(cover_target, active, active))
 
   u_alg = exact_algebraic_psd_lift(Pb, Fa, R, mode === :minimal, W_sub)
   if !isnothing(u_alg) && mode === :minimal
@@ -953,6 +1092,21 @@ function exact_psd_search(
   return nothing, nothing
 end
 
+function try_certify_candidate(
+  x_cand::Union{Nothing,Vector{R}},
+  P0::AbstractMatrix{T},
+  J::Vector{Matrix{T}},
+  Z_zero::Matrix{R},
+  gauge_metric::AbstractMatrix{R},
+  ::Type{R},
+) where {T,R}
+  isnothing(x_cand) && return nothing
+  x_proj = exact_reproject_kernel(x_cand, Z_zero, gauge_metric)
+  P_cand = exact_eval_pencil(P0, J, x_proj)
+  st, nb, wt, _ = exact_ldl_or_witness_safe(P_cand, R)
+  return st === :psd ? (x_proj, P_cand, nb, wt) : nothing
+end
+
 function exact_select_coordinates(
   P0::AbstractMatrix{T},
   J::Vector{Matrix{T}},
@@ -968,30 +1122,26 @@ function exact_select_coordinates(
 
   nonzero_idx = Int[k for (k, Fk) in pairs(F_fac) if !all(iszero, Fk)]
   zero_idx = Int[k for (k, Fk) in pairs(F_fac) if all(iszero, Fk)]
-  Z_zero = isempty(zero_idx) ? exact_zeros(R, p, 0) : Z_fac[:, zero_idx]
-  Z_act = isempty(nonzero_idx) ? exact_zeros(R, p, 0) : Z_fac[:, nonzero_idx]
-  F_act = Matrix{T}[F_fac[k] for k in nonzero_idx]
-  F_act, Z_act, Z_zero = exact_compress_pencil(P_fac, F_act, Z_act, Z_zero, R)
-
-  function try_certify_candidate(x_cand::Union{Nothing,Vector{R}})
-    isnothing(x_cand) && return nothing
-    x_proj = exact_reproject_kernel(x_cand, Z_zero, gauge_metric)
-    P_cand = exact_eval_pencil(P0, J, x_proj)
-    st, nb, wt, _ = exact_ldl_or_witness_safe(P_cand, R)
-    return st === :psd ? (x_proj, P_cand, nb, wt) : nothing
-  end
+  Z_zero_init = isempty(zero_idx) ? exact_zeros(R, p, 0) : Z_fac[:, zero_idx]
+  Z_act_init = isempty(nonzero_idx) ? exact_zeros(R, p, 0) : Z_fac[:, nonzero_idx]
+  F_act_init = Matrix{T}[F_fac[k] for k in nonzero_idx]
+  F_act, Z_act, Z_zero = exact_compress_pencil(
+    P_fac, F_act_init, Z_act_init, Z_zero_init, R
+  )
 
   if mode === :cover && !isempty(F_act)
     x_cov, cert = exact_psd_search(
       P_fac, F_act, x_fac, Z_act, gauge_metric, R, :cover, cover_target
     )
-    res = try_certify_candidate(x_cov)
+    res = try_certify_candidate(x_cov, P0, J, Z_zero, gauge_metric, R)
     isnothing(res) || return res
-    throw(
-      InfeasibleSpectrahedronError(
-        "the gauge family could not expand the dark face to cover the obstruction", cert
-      ),
-    )
+    if !isnothing(cert)
+      throw(
+        InfeasibleSpectrahedronError(
+          "spectrahedron could not expand to cover the target face", cert
+        ),
+      )
+    end
   end
 
   x_sec, P_sec, _ = exact_affine_section(P_fac, F_act, x_fac, Z_act, metric, gauge_metric)
@@ -1001,12 +1151,12 @@ function exact_select_coordinates(
 
   if !isempty(F_act)
     x_psd, cert = exact_psd_search(P_fac, F_act, x_fac, Z_act, gauge_metric, R, :minimal)
-    res = try_certify_candidate(x_psd)
+    res = try_certify_candidate(x_psd, P0, J, Z_zero, gauge_metric, R)
     isnothing(res) || return res
     if !isnothing(cert)
       throw(
         InfeasibleSpectrahedronError(
-          "the gauge family admits no positive semidefinite dark residual", cert
+          "spectrahedron admits no positive semidefinite point", cert
         ),
       )
     end
@@ -1020,7 +1170,7 @@ function exact_select_coordinates(
   end
   return throw(
     InfeasibleSpectrahedronError(
-      "the gauge family admits no positive semidefinite dark residual", cert
+      "spectrahedron admits no positive semidefinite point", cert
     ),
   )
 end

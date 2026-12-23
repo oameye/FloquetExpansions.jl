@@ -8,14 +8,14 @@ function native_leading_channels(
   representation::AlgebraicLiouvilleRepresentation{T,R}, L0
 ) where {T,R}
   C0 = native_kossakowski(representation, L0)
-  exact_is_psd(C0, R) || throw(
+  status, columns, weights, _ = exact_ldl_or_witness(C0, R)
+  status === :psd || throw(
     ArgumentError(
       "the averaged generator is not of GKSL form; its Kossakowski matrix is not " *
       "positive semidefinite",
     ),
   )
-  columns, weights = exact_psd_factor(C0, R)
-  return Matrix{T}(columns), T.(weights)
+  return columns, T[T(w) for w in weights]
 end
 
 function native_expansion_data(
@@ -60,13 +60,8 @@ function native_expansion_data(
     )
   catch error
     error isa Union{OverflowError,InexactError} || rethrow()
-    return Base.invokelatest(
-      native_expansion_data,
-      Complex{Rational{BigInt}},
-      algorithm,
-      generator,
-      N,
-      gauge_degree,
+    return native_expansion_data(
+      Complex{Rational{BigInt}}, algorithm, generator, N, gauge_degree
     )
   end
 end
@@ -116,11 +111,12 @@ function lift_scaled_sum(lift::CoefficientLift, pieces)
     SQA.QAdd[
       (lift_coefficient(lift.coefficient, c) * scale) * lift_monomial!(lift, monomial) for
       (X, scale) in pieces for (monomial, c) in X.terms
-    ],
+    ];
+    init=zero(SQA.QAdd),
   )
 end
 
 function lift_superoperator(lift::CoefficientLift, S::AlgebraSuperoperator)
   terms = lift_superoperator!(SQA.SuperOperator[], lift, S, one(SQA.CNum))
-  return SQA.expand_completeness(sum(terms))
+  return isempty(terms) ? zero(SQA.SuperOperator) : SQA.expand_completeness(sum(terms))
 end

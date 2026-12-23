@@ -11,7 +11,7 @@ groups of qualified `public` hooks on `R` and `Complex{R}`.
 
 ## Ordering and sign-decision hooks
 
-Every exact pivot test and Gershgorin bound flows through four scalar hooks. Implement
+Every exact pivot test and magnitude bound flows through four scalar hooks. Implement
 [`ExactSpectrahedra.exact_sign`](@ref) first; add
 [`ExactSpectrahedra.is_sign_error`](@ref) if some expressions have undecidable sign on the
 chosen domain, [`ExactSpectrahedra.exact_bit_height`](@ref) to guide pivot tie-breaking,
@@ -44,4 +44,5 @@ ExactSpectrahedra.exact_particular_solve
 ExactSpectrahedra.exact_nullspace
 ExactSpectrahedra.exact_row_basis
 ExactSpectrahedra.exact_mul
+ExactSpectrahedra.exact_ldl_or_witness
 ```

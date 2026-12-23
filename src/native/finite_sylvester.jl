@@ -510,7 +510,15 @@ function sylvester_hp_symmetrize(
 ) where {T,R}
   D = family.D
   cp, cs = family.conj_perm, family.conj_scale
-  return T[(S[i, j] + (cs[j] / cs[i]) * conj(S[cp[i], cp[j]])) / 2 for i in 1:D, j in 1:D]
+  half = T(inv(one(R) + one(R)))
+  out = exact_zeros(T, D, D)
+  for j in 1:D, i in 1:D
+    sij = S[i, j]
+    scp = S[cp[i], cp[j]]
+    (iszero(sij) && iszero(scp)) && continue
+    out[i, j] = (sij + (cs[j] / cs[i]) * conj(scp)) * half
+  end
+  return out
 end
 
 function sylvester_project_hp_tp(
@@ -602,7 +610,10 @@ end
 function dual_combine_images(
   ::FiniteSylvesterFamily{T}, a::T, y1::Matrix{T}, b::T, y2::Matrix{T}
 ) where {T}
-  return a * y1 + b * y2
+  out = exact_zeros(T, size(y1, 1), size(y1, 2))
+  exact_axpy!(out, a, y1)
+  exact_axpy!(out, b, y2)
+  return out
 end
 
 function dual_invariant_matrix(

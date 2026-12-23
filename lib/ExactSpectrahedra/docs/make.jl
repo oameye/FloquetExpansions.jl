@@ -19,5 +19,5 @@ makedocs(;
     "Theory" => ["Spectrahedra and facial reduction" => "theory/spectrahedra.md"],
   ],
   doctest=false,
-  checkdocs=:exports,
+  checkdocs=:public,
 )

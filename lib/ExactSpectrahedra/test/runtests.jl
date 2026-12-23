@@ -44,6 +44,8 @@ end
   @test P * ES.exact_solve(P, B) == B
   @test P * ES.exact_solve(P, x) == x
   @test_throws ArgumentError ES.exact_solve(Q[1 2 3; 2 4 6; 0 1 1], B)
+  @test_throws ArgumentError ES.exact_solve(R[1 2; 2 4], R[3, 6])
+  @test_throws ArgumentError ES.exact_solve(Q[1 2; 2 4], Q[0, 0])
   input = copy(B)
   ES.exact_solve(P, input)
   @test input == B
@@ -92,10 +94,23 @@ end
 
   st_nh, _, _, _ = ES.exact_ldl_or_witness(Q[1 1; 0 1], R)
   @test st_nh === :non_hermitian
+  st_nh_block, _, _, _ = ES.exact_ldl_or_witness(Q[-1 0 0; 0 1 1; 0 0 1], R)
+  @test st_nh_block === :non_hermitian
   st_off, _, _, w_off = ES.exact_ldl_or_witness(Q[0 1im 0; -1im 0 0; 0 0 1], R)
   @test st_off === :indefinite &&
     real(ES.exact_quad_form(w_off, Q[0 1im 0; -1im 0 0; 0 0 1])) < 0
   @test_throws ArgumentError exact_ldl(Q[-1 0; 0 1])
+  @test_throws DimensionMismatch ispsd(Q[1 0 0; 0 1 0])
+  @test_throws DimensionMismatch hermitian_part(Q[1 0 0; 0 1 0])
+  @test_throws DimensionMismatch lyapunov(Q[1 0; 0 1], Q[1 0 0; 0 1 0])
+  @test_throws ArgumentError lyapunov(Q[1 0; 0 1], Q[1 1; 0 1])
+  @test_throws ArgumentError lyapunov(Q[1im 0; 0 1], Q[1 0; 0 1])
+
+  L_real = R[2 1; 1 3]
+  U_real = R[1 1//2; 1//2 2]
+  X_real = lyapunov(L_real, U_real)
+  @test X_real isa Matrix{R} && L_real * X_real + X_real * L_real' == U_real
+  @test lyapunov(R[2 1; 1 3], Q[1 1im; -1im 2]) == lyapunov(Q[2 1; 1 3], Q[1 1im; -1im 2])
 end
 
 @testset "Spectrahedron feasibility, facial reduction, Borwein-Wolkowicz, and Farkas" begin
@@ -164,4 +179,30 @@ end
     Q[0 1; 1 0], F_dep, Matrix{R}(I, 3, 3), zeros(R, 3, 0), R
   )
   @test length(F_ind) == 2 && size(Z_ind) == (3, 2) && size(Z_z) == (3, 1)
+
+  S_real = Spectrahedron(R[0 1; 1 0], [R[1 0; 0 1]])
+  res_real = @inferred solve(S_real)
+  @test isfeasible(res_real) && ispsd(matrix(res_real))
+  res_real_max = @inferred solve(
+    Spectrahedron(R[1 0; 0 0], [R[0 0; 0 1]]), MaxRank(; target=R[0 0; 0 1])
+  )
+  @test isfeasible(res_real_max) && ispd(matrix(res_real_max))
+  bad_real = @inferred solve(Spectrahedron(R[-1 0; 0 -1], [R[1 0; 0 -1]]))
+  @test !isfeasible(bad_real) && certificate(bad_real) isa FarkasCertificate{R}
+  @test real(ES.exact_trace_product(certificate(bad_real).witness, R[-1 0; 0 -1])) < 0
+
+  bad_d0 = @inferred solve(Spectrahedron(Q[0 1; 1 1], []))
+  @test !isfeasible(bad_d0) && certificate(bad_d0) isa FarkasCertificate{Q}
+  @test real(ES.exact_trace_product(certificate(bad_d0).witness, Q[0 1; 1 1])) < 0
+
+  bad_weak = solve(Spectrahedron(Q[0 1; 1 0], [Q[0 0; 0 1]]))
+  @test !isfeasible(bad_weak) && certificate(bad_weak) isa FarkasCertificate{Q}
+  @test ispsd(certificate(bad_weak).witness)
+  @test iszero(ES.exact_trace_product(certificate(bad_weak).witness, Q[0 0; 0 1]))
+
+  S_mix = Spectrahedron(R[0 1; 1 0], [Q[1 0; 0 1]])
+  @test eltype(S_mix) === Q && size(S_mix, 1) == 2 && S_mix == S0
+  @test_throws ArgumentError Spectrahedron(Q[1 1; 0 1], [])
+  @test_throws ArgumentError solve(S0, MinNorm(; metric=-I))
+  @test_throws DimensionMismatch solve(S0, MinNorm(; weight=R[1 0; 0 1]))
 end

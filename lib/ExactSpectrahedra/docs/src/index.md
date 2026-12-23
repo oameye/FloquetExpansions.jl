@@ -2,11 +2,12 @@
 CurrentModule = ExactSpectrahedra
 ```
 
-# ExactSpectrahedra.jl
+# [ExactSpectrahedra.jl](@id exact-spectrahedra-home)
 
 `ExactSpectrahedra.jl` decides exact Hermitian spectrahedron feasibility and computes
 certified ``LDL^\dagger`` factorizations, Farkas infeasibility certificates, and exact
-Hermitian Lyapunov solutions over ``\mathbb{Q}(i)`` and custom exact ordered fields.
+Hermitian Lyapunov solutions over ``\mathbb{Q}``, ``\mathbb{Q}(i)``, and custom exact
+ordered fields.
 
 Start with [Spectrahedra](@ref exact-spectrahedra-manual) to define an affine Hermitian
 pencil and inspect feasible points or dual infeasibility witnesses. Use

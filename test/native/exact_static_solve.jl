@@ -1,5 +1,6 @@
 using Test
 using LinearAlgebra: Diagonal, I
+using ExactSpectrahedra: ispd, ispsd
 using FloquetExpansions: FloquetExpansions
 
 const FE = FloquetExpansions
@@ -98,7 +99,7 @@ end
   sol = FE.native_exact_static_solve(
     Q[0 1; 1 0], zeros(Q, 2, 2), B0, R[], [Q[1 0; 0 1]], I, Matrix{R}(I, 1, 1)
   )
-  @test FE.exact_is_psd(sol.dark_residual, R) && sol.coordinates[1] >= 1
+  @test ispsd(sol.dark_residual) && sol.coordinates[1] >= 1
 
   err = try
     FE.native_exact_static_solve(
@@ -121,7 +122,7 @@ end
     :cover,
     Q[0 0; 0 1],
   )
-  @test FE.exact_is_positive_definite(sol_cov.dark_residual, R)
+  @test ispd(sol_cov.dark_residual)
 end
 
 @testset "Dynamic frame adjoint-involution closure and U(1) charge inference" begin
@@ -135,7 +136,7 @@ end
     -im * (FE.left_action(n1 + n2) - FE.right_action(n1 + n2)) + FE.sandwich(a1, a1') -
     (1 // 2) * FE.left_action(n1) - (1 // 2) * FE.right_action(n1)
   C0 = FE.native_kossakowski(rep, L0)
-  @test FE.exact_is_psd(C0, R)
+  @test ispsd(C0)
   H0 = FE.native_hamiltonian(rep, L0)
   @test FE.native_gksl(rep, H0, C0) == L0
 end
@@ -147,7 +148,7 @@ end
   Y_ref = Q[1//2 1//3; -1//4 im//2; 2//5 -1//7; 3//11 -2//9]
   target = FE.hermitian_part(active * W * Matrix(Y_ref') + Y_ref * W * Matrix(active'))
   dark = FE.exact_dark_map(active, I)
-  Y = FE.exact_tangent_lift(active, weights, dark, target, I)
+  Y = FE.exact_tangent_lift(active, weights, dark, target)
   @test active * W * Matrix(Y') + Y * W * Matrix(active') == target
   G = Matrix(active') * active
   A = dark.left_inverse * Y
@@ -165,7 +166,7 @@ end
   )
   dark_rd = FE.exact_dark_map(active_rd, I)
   @test length(dark_rd.pivot_cols) == 1
-  Y_rd = FE.exact_tangent_lift(active_rd, weights_rd, dark_rd, target_rd, I)
+  Y_rd = FE.exact_tangent_lift(active_rd, weights_rd, dark_rd, target_rd)
   @test active_rd * W_rd * Matrix(Y_rd') + Y_rd * W_rd * Matrix(active_rd') == target_rd
 
   P_dup = Q[1 0; 0 0]
@@ -174,7 +175,7 @@ end
   sol_dup = FE.native_exact_static_solve(
     P_dup, zeros(Q, 2, 2), zeros(Q, 2, 0), R[], F_dup, I, Γ_sing
   )
-  @test FE.exact_is_psd(sol_dup.dark_residual, R)
+  @test ispsd(sol_dup.dark_residual)
 
   alg_ph = FE.OperatorAlgebra{Q}([FE.phase_site(R)])
   rep_ph = FE.AlgebraicLiouvilleRepresentation(alg_ph, 3)

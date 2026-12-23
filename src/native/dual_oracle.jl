@@ -140,22 +140,35 @@ function solve_dual_defect(
   n = length(representation.frame)
   m = length(sub)
   images, kept_null = unpack_dual_images(null, cand_C, m, T)
-  target_sub = Matrix{T}(CV[sub, sub])
-  known_sub = Matrix{T}(known[sub, sub])
-  active_sub = Matrix{T}(active[sub, :])
-  cover_sub = isnothing(cover_target) ? nothing : Matrix{T}(cover_target[sub, sub])
+  target_sub = Matrix{T}(view(CV, sub, sub))
+  known_sub = Matrix{T}(view(known, sub, sub))
+  active_sub = Matrix{T}(view(active, sub, :))
+  cover_sub = isnothing(cover_target) ? nothing : Matrix{T}(view(cover_target, sub, sub))
   p = length(images)
-  sub_solution = native_exact_static_solve(
-    target_sub,
-    known_sub,
-    active_sub,
-    R[real(w) for w in weights],
-    images,
-    LinearAlgebra.I,
-    Matrix{R}(LinearAlgebra.I, p, p),
-    mode,
-    cover_sub,
-  )
+  sub_solution = try
+    native_exact_static_solve(
+      target_sub,
+      known_sub,
+      active_sub,
+      R[real(w) for w in weights],
+      images,
+      LinearAlgebra.I,
+      Matrix{R}(LinearAlgebra.I, p, p),
+      mode,
+      cover_sub,
+    )
+  catch error
+    if error isa NativePositivityError && length(sub) < n && !isnothing(error.certificate)
+      cert = error.certificate
+      lifted = FarkasCertificate{T}(
+        embed_submatrix(cert.witness, sub, n),
+        embed_subcolumns(cert.obstructed, sub, n),
+        cert.stage,
+      )
+      throw(NativePositivityError(error.message, lifted, error.failed_order))
+    end
+    rethrow()
+  end
   H_defect = AlgebraOperator{T,R}(algebra, Dict{Monomial,T}())
   for (coordinate, x) in zip(sub_solution.coordinates, kept_null), k in eachindex(cand_H)
     (cand_C[k][1] != 0 || iszero(x[k])) && continue
@@ -182,8 +195,7 @@ function finish_dual_step(
   E = residual + (isnothing(comm) ? native_commutator(L0, S_lift) : comm)
   ensure_superoperator!(representation, E)
   n_now = length(representation.frame)
-  full_coeff_now =
-    n_now == n ? full_coefficient : embed_submatrix(full_coefficient, collect(1:n), n_now)
+  full_coeff_now = n_now == n ? full_coefficient : pad_square(full_coefficient, n_now)
   H_total = native_hamiltonian(representation, E)
   native_matches(representation, native_kossakowski(representation, E), full_coeff_now) ||
     throw(ArgumentError("$label failed to reconstruct its Kossakowski coefficient"))

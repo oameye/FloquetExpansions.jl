@@ -32,6 +32,7 @@ end
 struct ExactDarkMap{T}
   left_inverse::Matrix{T}
   basis::Matrix{T}
+  gram::Matrix{T}
   pivot_cols::Vector{Int}
   is_identity::Bool
 end
@@ -41,28 +42,33 @@ function exact_dark_map(
 ) where {T}
   n, k = size(active)
   if k == 0
-    return ExactDarkMap{T}(exact_zeros(T, 0, n), exact_zeros(T, n, 0), Int[], true)
+    return ExactDarkMap{T}(
+      exact_zeros(T, 0, n), exact_zeros(T, n, 0), exact_zeros(T, 0, 0), Int[], true
+    )
   end
   pivot_cols = exact_row_basis(Matrix(transpose(active)))
   if isempty(pivot_cols)
-    return ExactDarkMap{T}(exact_zeros(T, 0, n), exact_zeros(T, n, 0), Int[], true)
+    return ExactDarkMap{T}(
+      exact_zeros(T, 0, n), exact_zeros(T, n, 0), exact_zeros(T, 0, 0), Int[], true
+    )
   end
-  basis = length(pivot_cols) == k ? Matrix{T}(active) : Matrix{T}(active[:, pivot_cols])
+  basis =
+    length(pivot_cols) == k ? Matrix{T}(active) : Matrix{T}(view(active, :, pivot_cols))
   GA = exact_metric_mul(metric, basis)
-  gram = exact_mul(Matrix(basis'), GA)
+  gram = hermitian_part(exact_mul(Matrix(basis'), GA))
   left_inverse = exact_solve(gram, Matrix(GA'))
-  return ExactDarkMap{T}(left_inverse, basis, pivot_cols, false)
+  return ExactDarkMap{T}(left_inverse, basis, gram, pivot_cols, false)
 end
 
 function dark_sandwich(dark::ExactDarkMap{T}, X::AbstractMatrix{T}) where {T}
-  dark.is_identity && return copy(Matrix{T}(X))
+  dark.is_identity && return Matrix{T}(X)
   all(iszero, X) && return exact_zeros(T, size(X, 1), size(X, 2))
   B = dark.basis
   C = dark.left_inverse
   CX = exact_mul_julia(C, X)
   Ct = Matrix(C')
   W = exact_mul_julia(X, Ct) - exact_mul_julia(B, exact_mul_julia(CX, Ct))
-  out = copy(Matrix{T}(X)) - exact_mul_julia(B, CX) - exact_mul_julia(W, Matrix(B'))
+  out = Matrix{T}(X) - exact_mul_julia(B, CX) - exact_mul_julia(W, Matrix(B'))
   return hermitian_part(out)
 end
 
@@ -71,7 +77,6 @@ function exact_tangent_lift(
   weights::AbstractVector{R},
   dark::ExactDarkMap{T},
   target::AbstractMatrix{T},
-  metric::Union{AbstractMatrix{T},LinearAlgebra.UniformScaling},
 ) where {T,R}
   n, k = size(active)
   (k == 0 || isempty(dark.pivot_cols)) && return exact_zeros(T, n, k)
@@ -81,10 +86,10 @@ function exact_tangent_lift(
   U = hermitian_part(C_TCt)
   P_TCt = dark.is_identity ? TCt : TCt - exact_mul(dark.basis, C_TCt)
   if length(dark.pivot_cols) == k
-    G_mat = hermitian_part(exact_mul(Matrix(active'), exact_metric_mul(metric, active)))
+    G_mat = dark.gram
     L_lyap = exact_scale_cols(G_mat, weights)
     RHS = hermitian_part(exact_mul(G_mat, U, G_mat))
-    A_mat = exact_solve(G_mat, exact_hermitian_lyapunov(L_lyap, RHS, R))
+    A_mat = exact_solve(G_mat, lyapunov(L_lyap, RHS))
     return exact_mul(active, A_mat) + exact_scale_cols(P_TCt, R[inv(w) for w in weights])
   end
   R_mat = exact_mul(C_map, active)
@@ -118,20 +123,27 @@ function native_exact_static_solve(
   dark = exact_dark_map(active, metric)
   P0 = dark_sandwich(dark, hermitian_part(residual - known))
   J = Matrix{T}[dark_sandwich(dark, image) for image in images]
-  strategy = if mode === :cover
-    MaxRank(; target=cover_target, weight=gauge_metric, metric=metric)
+  S = Spectrahedron(P0, J)
+  res = if mode === :cover
+    ExactSpectrahedra.solve(S, MaxRank(; target=cover_target, weight=gauge_metric, metric))
   else
-    MinNorm(; weight=gauge_metric, metric=metric)
+    ExactSpectrahedra.solve(S, MinNorm(; weight=gauge_metric, metric))
   end
-  res = ExactSpectrahedra.solve(Spectrahedron(P0, J), strategy)
-  isfeasible(res) || throw(NativePositivityError(res.message, certificate(res)))
+  if !isfeasible(res)
+    msg = if mode === :cover
+      "the gauge family could not expand the dark face to cover the obstruction"
+    else
+      "the gauge family admits no positive semidefinite dark residual"
+    end
+    throw(NativePositivityError(msg, certificate(res)))
+  end
   x = coordinates(res)
   dark_residual = matrix(res)
   fac = ExactSpectrahedra.factorization(res)
 
-  coefficient = Spectrahedron(residual, images)(x)
+  coefficient = exact_eval_pencil(residual, images, x)
   correction = exact_tangent_lift(
-    active, weights, dark, hermitian_part(coefficient - known - dark_residual), metric
+    active, weights, dark, hermitian_part(coefficient - known - dark_residual)
   )
   return ExactStaticSolution{T,R}(
     x, coefficient, dark_residual, fac.factors, fac.weights, correction

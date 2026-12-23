@@ -30,10 +30,10 @@ Spectrahedron
 
 ## Choosing a feasibility strategy
 
-When a spectrahedron has multiple feasible points, the strategy passed to [`solve`](@ref)
-decides which face or point to prefer. Choose [`MinNorm`](@ref) (the default) when small
-rational coordinates or minimal rank are desirable, and [`MaxRank`](@ref) when you need an
-interior point whose range covers a target Hermitian matrix.
+A feasible spectrahedron can contain both low-rank boundary faces and full-rank interior
+points. Pass [`MinNorm`](@ref) (the default) to favor small rational coordinates and minimal
+rank, or [`MaxRank`](@ref) to push into the relative interior and align the range with a
+Hermitian target.
 
 ```@example spectrahedra
 res_min = solve(S)
@@ -51,10 +51,10 @@ MaxRank
 
 ## Reading feasible points and dual certificates
 
-Every call to [`solve`](@ref) returns a [`SpectrahedronResult`](@ref) without throwing on
-infeasibility. Branch on [`isfeasible`](@ref) to read [`coordinates`](@ref),
-[`matrix`](@ref), and [`factorization`](@ref) on the feasible branch, or
-[`certificate`](@ref) for a [`FarkasCertificate`](@ref) on the infeasible branch.
+Because infeasibility is a routine outcome in exact feasibility queries, [`solve`](@ref)
+returns a [`SpectrahedronResult`](@ref) instead of throwing. Check [`isfeasible`](@ref)
+first: on the feasible branch read the point, evaluated matrix, and exact factorization; on
+the infeasible branch inspect the dual witness returned by [`certificate`](@ref).
 
 ```@example spectrahedra
 bad = solve(Spectrahedron(Q[-1 0; 0 -1], [Q[1 0; 0 -1]]))

@@ -194,7 +194,7 @@ end
 
 function safe_definitely_positive(x)
   try
-    return exact_definitely_positive(x)
+    return exact_sign(x) > 0
   catch error
     error isa ParameterSignError && return false
     rethrow()

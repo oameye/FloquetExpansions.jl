@@ -1,6 +1,6 @@
 # ExactSpectrahedra.jl
 
-Exact rational and symbolic Hermitian spectrahedron feasibility, certified ``LDL^\dagger``
+Exact rational and symbolic Hermitian spectrahedron feasibility, certified $LDL^\dagger$
 factorizations, Farkas infeasibility certificates, and exact Hermitian Lyapunov equations
 backed by Nemo/FLINT.
 
@@ -12,17 +12,19 @@ A `Spectrahedron(P, F)` represents the exact Hermitian affine cone slice
 \mathcal{S} = \left\{ x \in \mathbb{R}^d \;:\; P + \sum_{k=1}^{d} x_k F_k \succeq 0 \right\}
 ```
 
-over ``\mathbb{Q}(i)`` (or any custom exact ordered field extending the scalar hooks).
+over $\mathbb{Q}$ or $\mathbb{Q}(i)$ (or any custom exact ordered field extending the scalar hooks).
 Calling `solve(S)` returns a non-throwing `SpectrahedronResult`:
 
 - when `isfeasible(res)` is `true`, `coordinates(res)` gives exact `x`, `matrix(res)` gives
   `S(x)`, and `factorization(res)` returns an `ExactLDL` satisfying
   `Matrix(factorization(res)) == matrix(res)` with strictly positive exact weights;
 - when `isfeasible(res)` is `false`, `certificate(res)` returns a `FarkasCertificate` with
-  ``W \succeq 0``, ``\operatorname{tr}(W F_k) = 0``, and ``\operatorname{tr}(W P) < 0``.
+  $W \succeq 0$, $\operatorname{tr}(W F_k) = 0$, and $\operatorname{tr}(W P) < 0$ (or
+  $\operatorname{tr}(W P) = 0$ for an exposing-face certificate whose induced kernel
+  equations have no solution).
 
 Degenerate boundary spectrahedra without a strictly positive definite interior point are
-handled via exact facial reduction and Borwein-Wolkowicz exposing-face projection.
+handled via exact facial reduction and Borwein–Wolkowicz exposing-face projection.
 
 ## Quick start
 
@@ -64,9 +66,9 @@ X = lyapunov(L, U)
   `hermitian_part`
 - **Qualified backend & scalar hooks (`public`):** `ExactSpectrahedra.exact_solve`,
   `exact_rref_solve`, `exact_particular_solve`, `exact_nullspace`, `exact_row_basis`,
-  `exact_mul`, `exact_sign`, `exact_bit_height`, `exact_scalar_majorant`, `is_sign_error`,
-  `flint_use_linear`, `flint_solve`, `flint_rref_solve`, `flint_nullspace`,
-  `flint_row_basis`
+  `exact_mul`, `exact_ldl_or_witness`, `exact_sign`, `exact_bit_height`,
+  `exact_scalar_majorant`, `is_sign_error`, `flint_use_linear`, `flint_solve`,
+  `flint_rref_solve`, `flint_nullspace`, `flint_row_basis`
 
-See `docs/src/custom_scalars.md` for how to extend `ExactSpectrahedra` to a custom exact
-ordered field.
+See `docs/src/manual/custom_scalars.md` for how to extend `ExactSpectrahedra` to a custom
+exact ordered field.

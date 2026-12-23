@@ -26,16 +26,24 @@ struct Spectrahedron{T}
   ) where {T}
     n = size(P, 1)
     size(P, 2) == n || throw(DimensionMismatch("base matrix P must be square"))
+    is_exact_hermitian(P) || throw(ArgumentError("base matrix P must be Hermitian"))
     F_vec = Matrix{T}[Matrix{T}(Fk) for Fk in F]
     for Fk in F_vec
       size(Fk) == (n, n) ||
         throw(DimensionMismatch("every direction matrix F[k] must match size(P)"))
+      is_exact_hermitian(Fk) ||
+        throw(ArgumentError("every direction matrix F[k] must be Hermitian"))
     end
     return new{T}(Matrix{T}(P), F_vec)
   end
 end
 
-function (S::Spectrahedron{T})(x::AbstractVector) where {T}
+function Spectrahedron(P::AbstractMatrix, F::AbstractVector)
+  T = isempty(F) ? eltype(P) : promote_type(eltype(P), mapreduce(eltype, promote_type, F))
+  return Spectrahedron(Matrix{T}(P), Matrix{T}[Matrix{T}(Fk) for Fk in F])
+end
+
+function (S::Spectrahedron{T})(x::AbstractVector{<:Real}) where {T}
   length(x) == length(S.F) ||
     throw(DimensionMismatch("expected $(length(S.F)) coordinates, got $(length(x))"))
   return exact_eval_pencil(S.P, S.F, x)
@@ -43,6 +51,10 @@ end
 
 Base.ndims(S::Spectrahedron) = length(S.F)
 Base.size(S::Spectrahedron) = size(S.P)
+Base.size(S::Spectrahedron, d::Integer) = size(S.P, d)
+Base.eltype(::Type{Spectrahedron{T}}) where {T} = T
+Base.eltype(S::Spectrahedron) = eltype(typeof(S))
+Base.:(==)(a::Spectrahedron, b::Spectrahedron) = a.P == b.P && a.F == b.F
 
 """
     ExactLDL{T,R}
@@ -56,7 +68,20 @@ See also [`exact_ldl`](@ref), [`factorization`](@ref).
 struct ExactLDL{T,R}
   factors::Matrix{T}
   weights::Vector{R}
+  function ExactLDL{T,R}(factors::Matrix{T}, weights::Vector{R}) where {T,R}
+    size(factors, 2) == length(weights) || throw(
+      DimensionMismatch(
+        "factor column count $(size(factors, 2)) must match weight length $(length(weights))",
+      ),
+    )
+    return new{T,R}(factors, weights)
+  end
 end
+
+function ExactLDL(factors::Matrix{T}, weights::Vector{R}) where {T,R}
+  return ExactLDL{T,R}(factors, weights)
+end
+Base.:(==)(a::ExactLDL, b::ExactLDL) = a.factors == b.factors && a.weights == b.weights
 
 LinearAlgebra.rank(F::ExactLDL) = size(F.factors, 2)
 
@@ -79,9 +104,11 @@ abstract type FeasibilityStrategy end
 """
     MinNorm(; weight=nothing, metric=LinearAlgebra.I) <: FeasibilityStrategy
 
-Default strategy for [`solve`](@ref). Prefers a minimal-norm, minimal-rank feasible point
-with optional real positive semidefinite coordinate weight matrix `weight` and Hermitian
-matrix inner-product `metric`.
+Default strategy for [`solve`](@ref). Prefers a minimal-norm, minimal-rank feasible point.
+`weight` is an optional real symmetric ``d \\times d`` coordinate weight matrix used when
+reprojecting nullspace directions of the pencil, and `metric` is a Hermitian ``n \\times n``
+matrix (or positive `UniformScaling`) defining the matrix inner product for the affine
+section.
 """
 struct MinNorm{W,M} <: FeasibilityStrategy
   weight::W
@@ -94,7 +121,8 @@ MinNorm(; weight=nothing, metric=LinearAlgebra.I) = MinNorm(weight, metric)
     MaxRank(; target=nothing, weight=nothing, metric=LinearAlgebra.I) <: FeasibilityStrategy
 
 Strategy for [`solve`](@ref) that seeks a maximum-rank interior point of the spectrahedron,
-optionally aligned with a Hermitian `target` matrix.
+optionally aligned with a Hermitian ``n \\times n`` `target` matrix. Accepts the same
+`weight` and `metric` options as [`MinNorm`](@ref).
 """
 struct MaxRank{G,W,M} <: FeasibilityStrategy
   target::G
@@ -107,7 +135,7 @@ function MaxRank(; target=nothing, weight=nothing, metric=LinearAlgebra.I)
 end
 
 """
-    SpectrahedronResult{T,R,C}
+    SpectrahedronResult{T,R}
 
 Result returned by [`solve`](@ref) for a [`Spectrahedron`](@ref).
 
@@ -116,12 +144,13 @@ Query feasibility with [`isfeasible`](@ref). When feasible, read the exact point
 [`ExactLDL`](@ref) factorization with [`factorization`](@ref). When infeasible, inspect the
 exact dual proof with [`certificate`](@ref).
 """
-struct SpectrahedronResult{T,R,C}
+struct SpectrahedronResult{T,R}
   feasible::Bool
   coordinates::Vector{R}
   matrix::Matrix{T}
   factorization::ExactLDL{T,R}
-  certificate::C
+  has_certificate::Bool
+  certificate::FarkasCertificate{T}
   message::String
 end
 
@@ -172,11 +201,47 @@ end
 Return the exact [`FarkasCertificate`](@ref) certifying infeasibility of `res`, or `nothing`
 if `isfeasible(res)` (or no dual certificate was produced).
 """
-certificate(res::SpectrahedronResult) = res.certificate
+certificate(res::SpectrahedronResult) = res.has_certificate ? res.certificate : nothing
 
 function strategy_weight(::Type{R}, weight, p::Int) where {R}
   isnothing(weight) && return Matrix{R}(LinearAlgebra.I, p, p)
-  return Matrix{R}(weight)
+  if weight isa LinearAlgebra.UniformScaling
+    (iszero(imag(weight.λ)) && exact_sign(real(weight.λ)) > 0) ||
+      throw(ArgumentError("coordinate weight scaling must be real and positive"))
+    return Matrix{R}(R(real(weight.λ)) * LinearAlgebra.I, p, p)
+  end
+  size(weight) == (p, p) ||
+    throw(DimensionMismatch("coordinate weight matrix must have size ($p, $p)"))
+  W = Matrix{R}(weight)
+  is_exact_hermitian(W) ||
+    throw(ArgumentError("coordinate weight matrix must be symmetric"))
+  return W
+end
+
+function strategy_metric(::Type{T}, metric, n::Int) where {T}
+  if metric isa LinearAlgebra.UniformScaling
+    (iszero(imag(metric.λ)) && exact_sign(real(metric.λ)) > 0) ||
+      throw(ArgumentError("metric scaling must be real and positive"))
+    return metric
+  end
+  size(metric) == (n, n) ||
+    throw(DimensionMismatch("metric matrix must have size ($n, $n)"))
+  M = Matrix{T}(metric)
+  is_exact_hermitian(M) || throw(ArgumentError("metric matrix must be Hermitian"))
+  return M
+end
+
+function strategy_target(::Type{T}, target, n::Int) where {T}
+  isnothing(target) && return nothing
+  size(target) == (n, n) ||
+    throw(DimensionMismatch("target matrix must have size ($n, $n)"))
+  M = Matrix{T}(target)
+  is_exact_hermitian(M) || throw(ArgumentError("target matrix must be Hermitian"))
+  return M
+end
+
+function empty_certificate(::Type{T}) where {T}
+  return FarkasCertificate{T}(exact_zeros(T, 0, 0), exact_zeros(T, 0, 0), :none)
 end
 
 """
@@ -207,25 +272,25 @@ See also [`Spectrahedron`](@ref), [`SpectrahedronResult`](@ref), [`FarkasCertifi
 """
 function solve(S::Spectrahedron{T}, strategy::FeasibilityStrategy=MinNorm()) where {T}
   R = typeof(real(zero(T)))
+  n = size(S.P, 1)
   p = length(S.F)
   W = strategy_weight(R, strategy.weight, p)
+  metric = strategy_metric(T, strategy.metric, n)
   mode = strategy isa MaxRank ? :cover : :minimal
-  target = if strategy isa MaxRank && !isnothing(strategy.target)
-    Matrix{T}(strategy.target)
-  else
-    nothing
-  end
+  target = strategy isa MaxRank ? strategy_target(T, strategy.target, n) : nothing
   try
-    x, M, cols, wts = exact_select_coordinates(S.P, S.F, strategy.metric, W, mode, target)
-    return SpectrahedronResult{T,R,Nothing}(
-      true, x, M, ExactLDL{T,R}(cols, wts), nothing, ""
+    x, M, cols, wts = exact_select_coordinates(S.P, S.F, metric, W, mode, target)
+    return SpectrahedronResult{T,R}(
+      true, x, M, ExactLDL{T,R}(cols, wts), false, empty_certificate(T), ""
     )
   catch error
     error isa InfeasibleSpectrahedronError || rethrow()
-    n = size(S.P, 1)
     empty_ldl = ExactLDL{T,R}(exact_zeros(T, n, 0), R[])
-    return SpectrahedronResult{T,R,typeof(error.certificate)}(
-      false, R[], exact_zeros(T, n, n), empty_ldl, error.certificate, error.message
+    cert = error.certificate
+    has_cert = cert isa FarkasCertificate{T}
+    cert_val = has_cert ? cert : empty_certificate(T)
+    return SpectrahedronResult{T,R}(
+      false, R[], exact_zeros(T, n, n), empty_ldl, has_cert, cert_val, error.message
     )
   end
 end
@@ -298,8 +363,8 @@ end
 """
     lyapunov(L::AbstractMatrix, U::AbstractMatrix) -> Matrix
 
-Solve the exact Hermitian Lyapunov equation ``L X + X L^\\dagger = U`` for ``X = X^\\dagger``,
-decomposing `L` into connected components before solving each block.
+Solve the exact Hermitian Lyapunov equation ``L X + X L^\\dagger = U`` for ``X = X^\\dagger``.
+Throws `ArgumentError` if `U` is not Hermitian or the Lyapunov operator is singular.
 
 # Examples
 
@@ -317,4 +382,9 @@ true
 function lyapunov(L::AbstractMatrix{T}, U::AbstractMatrix{T}) where {T}
   R = typeof(real(zero(T)))
   return exact_hermitian_lyapunov(L, U, R)
+end
+
+function lyapunov(L::AbstractMatrix, U::AbstractMatrix)
+  T = promote_type(eltype(L), eltype(U))
+  return lyapunov(Matrix{T}(L), Matrix{T}(U))
 end

@@ -135,9 +135,11 @@ end
 function kick_exp(A::Vector{Harmonics{X}}, identity::X, N::Int) where {X}
   result = kick_identity(identity, N)
   power = kick_identity(identity, N)
+  inv_fact = Rational{BigInt}(1)
   for p in 1:N
     power = kick_mul(power, A, N)
-    result = kick_add(result, kick_scale(power, N, 1 // factorial(p)), N, 1, 1)
+    inv_fact //= p
+    result = kick_add(result, power, N, 1, inv_fact)
   end
   return result
 end
@@ -147,7 +149,7 @@ function kick_log(K::Vector{Harmonics{X}}, identity::X, N::Int) where {X}
   result = kick_zero(X, N)
   power = A
   for p in 1:N
-    result = kick_add(result, kick_scale(power, N, (-1)^(p + 1) // p), N, 1, 1)
+    result = kick_add(result, power, N, 1, (-1)^(p + 1) // p)
     p == N || (power = kick_mul(power, A, N))
   end
   return result
@@ -205,9 +207,11 @@ function hd_generator_series(L::Harmonics{X}, G::Vector{Harmonics{X}}, N::Int) w
 
   effective = [copy(value) for value in Lseries]
   term = Lseries
+  inv_fact = Rational{BigInt}(1)
   for k in 1:N
     term = kick_commutator(generator, term, N)
-    effective = kick_add(effective, kick_scale(term, N, (-1)^k // factorial(k)), N, 1, 1)
+    inv_fact = -inv_fact // k
+    effective = kick_add(effective, term, N, 1, inv_fact)
   end
 
   drift = kick_zero(X, N)
@@ -217,11 +221,11 @@ function hd_generator_series(L::Harmonics{X}, G::Vector{Harmonics{X}}, N::Int) w
   end
   term = drift
   effective = kick_add(effective, term, N, 1, -1)
+  inv_fact = Rational{BigInt}(-1)
   for k in 1:N
     term = kick_commutator(generator, term, N)
-    effective = kick_add(
-      effective, kick_scale(term, N, -(-1)^k // factorial(k + 1)), N, 1, 1
-    )
+    inv_fact = -inv_fact // (k + 1)
+    effective = kick_add(effective, term, N, 1, inv_fact)
   end
   return effective
 end

@@ -263,16 +263,16 @@ function gf2_nullspace(rows::Vector{Vector{Int}}, ns::Int)
   return Vector{Int}[Int[iszero(K[i, c]) ? 0 : 1 for i in 1:ns] for c in 1:rk]
 end
 
-function u1_nullspace(rows::Vector{Vector{Rational{Int}}}, ns::Int)
+function u1_nullspace(rows::Vector{Vector{Rational{BigInt}}}, ns::Int)
   isempty(rows) && return Vector{Int}[[i == s ? 1 : 0 for i in 1:ns] for s in 1:ns]
-  A = exact_zeros(Rational{Int}, length(rows), ns)
+  A = exact_zeros(Rational{BigInt}, length(rows), ns)
   for (i, r) in pairs(rows)
     A[i, :] = r
   end
   ker = exact_nullspace(A)
   charges = Vector{Int}[]
   for v in ker
-    den_lcm = 1
+    den_lcm = one(BigInt)
     for x in v
       den_lcm = lcm(den_lcm, denominator(x))
     end
@@ -282,13 +282,13 @@ function u1_nullspace(rows::Vector{Vector{Rational{Int}}}, ns::Int)
 end
 
 function push_phase_u1_rows!(
-  u1_rows::Vector{Vector{Rational{Int}}}, algebra::OperatorAlgebra
+  u1_rows::Vector{Vector{Rational{BigInt}}}, algebra::OperatorAlgebra
 )
   ns = length(algebra.sites)
   for (s, site) in pairs(algebra.sites)
     if site.kind == PHASE_SITE
-      r = exact_zeros(Rational{Int}, ns)
-      r[s] = one(Rational{Int})
+      r = exact_zeros(Rational{BigInt}, ns)
+      r[s] = one(Rational{BigInt})
       push!(u1_rows, r)
     end
   end
@@ -296,7 +296,7 @@ function push_phase_u1_rows!(
 end
 
 function collect_superoperator_symmetries!(
-  u1_rows::Union{Nothing,Vector{Vector{Rational{Int}}}},
+  u1_rows::Union{Nothing,Vector{Vector{Rational{BigInt}}}},
   z2_rows::Union{Nothing,Vector{Vector{Int}}},
   algebra::OperatorAlgebra,
   S::AlgebraSuperoperator,
@@ -306,7 +306,7 @@ function collect_superoperator_symmetries!(
     iszero(c) && continue
     if !isnothing(u1_rows)
       w = monomial_site_weights(algebra, X) .+ monomial_site_weights(algebra, Y)
-      any(!iszero, w) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in w])
+      any(!iszero, w) && push!(u1_rows, Rational{BigInt}[Rational{BigInt}(x) for x in w])
     end
     if !isnothing(z2_rows)
       px = monomial_site_parities(algebra, X)
@@ -321,7 +321,7 @@ end
 function infer_u1_charges(algebra::OperatorAlgebra, L0::AlgebraSuperoperator)
   ns = length(algebra.sites)
   ns == 0 && return Vector{Int}[]
-  rows = Vector{Rational{Int}}[]
+  rows = Vector{Rational{BigInt}}[]
   push_phase_u1_rows!(rows, algebra)
   collect_superoperator_symmetries!(rows, nothing, algebra, L0)
   return u1_nullspace(rows, ns)
@@ -361,7 +361,7 @@ function monomial_symmetry_key(
 end
 
 function push_pair_symmetry_rows!(
-  u1_rows::Vector{Vector{Rational{Int}}},
+  u1_rows::Vector{Vector{Rational{BigInt}}},
   z2_rows::Vector{Vector{Int}},
   algebra::OperatorAlgebra,
   m1::Monomial,
@@ -371,7 +371,7 @@ function push_pair_symmetry_rows!(
   w1 = monomial_site_weights(algebra, m1)
   w2 = monomial_site_weights(algebra, m2)
   dw = Int[w1[s] - w2[s] for s in 1:ns]
-  any(!iszero, dw) && push!(u1_rows, Rational{Int}[Rational{Int}(x) for x in dw])
+  any(!iszero, dw) && push!(u1_rows, Rational{BigInt}[Rational{BigInt}(x) for x in dw])
   p1 = monomial_site_parities(algebra, m1)
   p2 = monomial_site_parities(algebra, m2)
   dp = Int[(p1[s] + p2[s]) & 1 for s in 1:ns]
@@ -390,7 +390,7 @@ function slot_invariant_symmetries(
   algebra = representation.algebra
   ns = length(algebra.sites)
   ns == 0 && return Vector{Int}[], Vector{Int}[]
-  u1_rows = Vector{Rational{Int}}[]
+  u1_rows = Vector{Rational{BigInt}}[]
   z2_rows = Vector{Int}[]
   push_phase_u1_rows!(u1_rows, algebra)
   collect_superoperator_symmetries!(u1_rows, z2_rows, algebra, L0)
@@ -545,7 +545,7 @@ function hermitian_generators(
     push!(seen, F)
     push!(seen, F_adj)
     push!(generators, X + Xd)
-    (F_adj == F || isequal(X, Xd)) || push!(generators, im * (X - Xd))
+    (F_adj == F || X == Xd) || push!(generators, im * (X - Xd))
   end
   return generators
 end
@@ -582,23 +582,27 @@ function algebraic_gauge_directions(
     push!(directions, frame_hamiltonian_direction(representation, h))
   end
   core_deg = representation.gauge_degree
-  for (i, μ) in pairs(small), (j_off, ν) in pairs(small[i:end])
-    !isnothing(sym_keys) && sym_keys[i] != sym_keys[i + j_off - 1] && continue
-    if !isnothing(active_indices)
-      anchored =
-        (degs[μ] <= core_deg && degs[ν] <= core_deg) ||
-        μ == ν ||
-        μ in active_indices ||
-        ν in active_indices ||
-        degs[μ] <= 1 ||
-        degs[ν] <= 1
-      anchored || continue
-    end
-    if μ == ν
-      push!(directions, frame_dissipator_unit(representation, μ, μ))
-    else
-      re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
-      push!(directions, re_dir, im_dir)
+  for i in eachindex(small)
+    μ = small[i]
+    for j in i:length(small)
+      ν = small[j]
+      !isnothing(sym_keys) && sym_keys[i] != sym_keys[j] && continue
+      if !isnothing(active_indices)
+        anchored =
+          (degs[μ] <= core_deg && degs[ν] <= core_deg) ||
+          μ == ν ||
+          μ in active_indices ||
+          ν in active_indices ||
+          degs[μ] <= 1 ||
+          degs[ν] <= 1
+        anchored || continue
+      end
+      if μ == ν
+        push!(directions, frame_dissipator_unit(representation, μ, μ))
+      else
+        re_dir, im_dir = frame_dissipator_pair(representation, μ, ν)
+        push!(directions, re_dir, im_dir)
+      end
     end
   end
   return directions
