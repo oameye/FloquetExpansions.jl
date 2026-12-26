@@ -35,59 +35,38 @@ function native_apply_functional(
   return total
 end
 
-function max_bf_gauge_power(gauge::G, order::Int) where {G<:Gauge}
-  highest = 1
+no_jump_gauge_coeff(algorithm::BlochFeshbach, p::Int) = gauge_g_coeff(algorithm.gauge, p)
+no_jump_gauge_coeff(algorithm::HoriDeprit, p::Int) = gauge_f_coeff(algorithm.gauge, p)
+
+function needs_no_jump_power(algorithm::ExpansionAlgorithm, p::Int, order::Int, N::Int)
+  for q in p:(p + N - order)
+    iszero(no_jump_gauge_coeff(algorithm, q)) || return true
+  end
+  return false
+end
+
+function native_gauge_offset!(
+  powers::Dict{Tuple{Int,Int},Harmonics{X}},
+  algorithm::A,
+  series::Vector{Harmonics{X}},
+  order::Int,
+  N::Int,
+  zero_element::X,
+) where {A<:Union{BlochFeshbach,HoriDeprit},X}
+  gauge = algorithm.gauge
+  offset = native_apply_functional(series[order + 1], gauge, zero_element)
   for p in 2:order
-    iszero(gauge_g_coeff(gauge, p)) || (highest = p)
-  end
-  return highest
-end
-
-function max_hd_gauge_power(gauge::G, order::Int) where {G<:Gauge}
-  highest = 1
-  for p in 2:order
-    iszero(gauge_f_coeff(gauge, p)) || (highest = p)
-  end
-  return highest
-end
-
-function native_bf_gauge_offset(
-  gauge::G, Y::Vector{Harmonics{X}}, order::Int, zero_element::X
-) where {G<:Gauge,X}
-  offset = native_apply_functional(Y[order + 1], gauge, zero_element)
-  max_p = max_bf_gauge_power(gauge, order)
-  max_p == 1 && return offset
-  A = kick_zero(X, order)
-  for n in 1:(order - 1)
-    A[n + 1] = Y[n + 1]
-  end
-  power = A
-  for p in 2:max_p
-    power = kick_mul(power, A, order)
-    c = gauge_g_coeff(gauge, p)
+    needs_no_jump_power(algorithm, p, order, N) || continue
+    power_po = Harmonics{X}()
+    for k in 1:(order - p + 1)
+      term_prod = harmonic_product(powers[(1, k)], powers[(p - 1, order - k)])
+      isempty(term_prod) && continue
+      power_po = harmonic_combine(power_po, term_prod, 1, 1)
+    end
+    order < N && (powers[(p, order)] = power_po)
+    c = no_jump_gauge_coeff(algorithm, p)
     iszero(c) && continue
-    term = native_apply_functional(power[order + 1], gauge, zero_element)
-    iszero(term) || (offset = offset + c * term)
-  end
-  return offset
-end
-
-function native_hd_gauge_offset(
-  gauge::G, G_series::Vector{Harmonics{X}}, order::Int, zero_element::X
-) where {G<:Gauge,X}
-  offset = native_apply_functional(G_series[order + 1], gauge, zero_element)
-  max_p = max_hd_gauge_power(gauge, order)
-  max_p == 1 && return offset
-  A = kick_zero(X, order)
-  for n in 1:(order - 1)
-    A[n + 1] = G_series[n + 1]
-  end
-  power = A
-  for p in 2:max_p
-    power = kick_mul(power, A, order)
-    c = gauge_f_coeff(gauge, p)
-    iszero(c) && continue
-    term = native_apply_functional(power[order + 1], gauge, zero_element)
+    term = native_apply_functional(power_po, gauge, zero_element)
     iszero(term) || (offset = offset + c * term)
   end
   return offset
@@ -102,14 +81,15 @@ function no_jump_recurrence(
   Y = initial_kick(algorithm, Q)
   N == 0 && return E, Y
   push!(Y, harmonic_integral(Q))
-  gauge = algorithm.gauge
+  powers = Dict{Tuple{Int,Int},Harmonics{X}}()
   for order in 1:N
-    base = -native_bf_gauge_offset(gauge, Y, order, zero_element)
+    base = -native_gauge_offset!(powers, algorithm, Y, order, N, zero_element)
     trial = iszero(base) ? Y[order + 1] : harmonic_with_static(Y[order + 1], base)
     res = bf_static_residual(Q, Y, E, order, trial)
     En = harmonic_average(res, zero_element)
     push!(E, En)
     Y[order + 1] = trial
+    order < N && (powers[(1, order)] = trial)
     order < N && push!(Y, harmonic_integral(res))
   end
   return E, Y
@@ -123,12 +103,13 @@ function no_jump_recurrence(
   E = X[Q0]
   G_series = initial_kick(algorithm, Q)
   N == 0 && return E, G_series
-  gauge = algorithm.gauge
+  powers = Dict{Tuple{Int,Int},Harmonics{X}}()
   for order in 1:N
-    base = -native_hd_gauge_offset(gauge, G_series, order, zero_element)
+    base = -native_gauge_offset!(powers, algorithm, G_series, order, N, zero_element)
     if !iszero(base)
       G_series[order + 1] = harmonic_with_static(G_series[order + 1], base)
     end
+    order < N && (powers[(1, order)] = G_series[order + 1])
     W = hd_generator_series(Q, G_series, order)[order + 1]
     En = harmonic_average(W, zero_element)
     push!(E, En)

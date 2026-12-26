@@ -149,8 +149,7 @@ function normalize_bloch_solution(
     push!(normalized, normalized_n)
     powers[(1, n)] = normalized_n
 
-    connected_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
-    push!(connected_log, add_periodic_scaled!(connected_log_n, nonlinear_log, 1))
+    push!(connected_log, add_periodic_scaled!(nonlinear_log, normalized_n, 1))
   end
 
   if all(iszero, @view static_factor[2:end])

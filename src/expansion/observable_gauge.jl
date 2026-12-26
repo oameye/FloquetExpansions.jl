@@ -1,18 +1,9 @@
-const ObservableAlgorithm = Union{
-  HoriDeprit{ObservableGauge},BlochFeshbach{ObservableGauge}
-}
-
-with_van_vleck_series(::HoriDeprit) = HoriDeprit(VanVleck())
-with_van_vleck_series(::BlochFeshbach) = BlochFeshbach(VanVleck())
-
 const ExactScalar = Union{Integer,Rational,Complex{<:Integer},Complex{<:Rational}}
 
 exact_div(a::ExactScalar, b::ExactScalar) = a // b
 exact_div(a, b) = a / b
 
-function cnum_iszero(c::SQA.CNum)
-  return iszero(SQA.simplify(c * one(SQA.QAdd)))
-end
+cnum_iszero(c::SQA.CNum) = iszero(c) || iszero(SQA.simplify(c))
 
 function dual_apply(L::SQA.SuperOperator, X::SQA.QAdd)
   total = zero(SQA.QAdd)
@@ -35,9 +26,9 @@ function dual_periodic_apply(
   return periodic_generator(components, K.wd)
 end
 
-function dressed_observable_average(
-  K::Vector{PeriodicGenerator{SQA.QAdd}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int
-)
+function dressed_observable_average_impl(
+  action::F, K::Vector{PeriodicGenerator{T}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int, phase
+) where {F,T}
   Obar = SQA.QAdd[zero(SQA.QAdd) for _ in 1:N]
   Obar[1] = O
   N == 1 && return Obar
@@ -52,11 +43,11 @@ function dressed_observable_average(
     for n in 1:p
       next[n] = zero_p
     end
-    weight = im^p * (1 // factorial(p))
+    weight = phase^p * (1 // factorial(p))
     for n in (p + 1):N
       acc = zero_p
       for k in 1:(n - p)
-        acc = acc + SQA.commutator(K[k], prev[n - k])
+        acc = acc + action(K[k], prev[n - k])
       end
       acc = SQA.simplify(acc)
       next[n] = acc
@@ -68,93 +59,62 @@ function dressed_observable_average(
     Obar[n] = SQA.simplify(Obar[n])
   end
   return Obar
+end
+
+function dressed_observable_average(
+  K::Vector{PeriodicGenerator{SQA.QAdd}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int
+)
+  return dressed_observable_average_impl(SQA.commutator, K, O, wd, N, im)
 end
 
 function dressed_observable_average(
   K::Vector{PeriodicGenerator{SQA.SuperOperator}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int
 )
-  Obar = SQA.QAdd[zero(SQA.QAdd) for _ in 1:N]
-  Obar[1] = O
-  N == 1 && return Obar
-  prev = Vector{PeriodicGenerator{SQA.QAdd}}(undef, N)
-  prev[1] = periodic_generator(Dict(0 => O), wd)
-  zero_p = periodic_generator(Dict{Int,SQA.QAdd}(), wd)
-  for n in 2:N
-    prev[n] = zero_p
-  end
-  for p in 1:(N - 1)
-    next = Vector{PeriodicGenerator{SQA.QAdd}}(undef, N)
-    for n in 1:p
-      next[n] = zero_p
-    end
-    weight = 1 // factorial(p)
-    for n in (p + 1):N
-      acc = zero_p
-      for k in 1:(n - p)
-        acc = acc + dual_periodic_apply(K[k], prev[n - k])
-      end
-      acc = SQA.simplify(acc)
-      next[n] = acc
-      Obar[n] = Obar[n] + weight * time_average(acc)
-    end
-    prev = next
-  end
-  for n in 1:N
-    Obar[n] = SQA.simplify(Obar[n])
-  end
-  return Obar
+  return dressed_observable_average_impl(dual_periodic_apply, K, O, wd, N, 1)
 end
 
-function closed_static_residual(S::Vector{SQA.QAdd}, Obar::Vector{SQA.QAdd}, n::Int)
-  residual = Obar[n + 1]
-  n == 1 && return residual
-  prev = Vector{SQA.QAdd}(undef, n + 1)
-  for j in 1:(n + 1)
-    prev[j] = Obar[j]
+function solve_static_series(
+  solve_order::S, action::A, simplify_fn::F, X::Vector{E}, zero_s::T, phase, ord::Int
+) where {S,A,F,E,T}
+  zero_e = zero(X[1])
+  static = T[zero_s for _ in 1:(ord - 1)]
+  transformed = E[X[n] for n in 1:ord]
+  nodes = (ord * (ord + 1)) ÷ 2
+  table = E[zero_e for _ in 1:nodes]
+  for m in 0:(ord - 1)
+    table[triindex(m, 0)] = X[m + 1]
   end
-  for p in 1:n
-    next = SQA.QAdd[zero(SQA.QAdd) for _ in 1:(n + 1)]
-    for m in p:n
-      acc = zero(SQA.QAdd)
-      for k in 1:min(m - p + 1, n - 1)
-        iszero(S[k]) && continue
-        iszero(prev[m - k + 1]) && continue
-        acc = acc + SQA.commutator(S[k], prev[m - k + 1])
+  for n in 1:(ord - 1)
+    partial_1 = zero_e
+    for k in 1:(n - 1)
+      iszero(static[k]) && continue
+      prev = table[triindex(n - k, 0)]
+      iszero(prev) && continue
+      partial_1 = partial_1 + action(static[k], prev)
+    end
+    partial_1 = simplify_fn(partial_1)
+    residual = X[n + 1]
+    iszero(partial_1) || (residual = residual + phase * partial_1)
+    for p in 2:n
+      acc = zero_e
+      for k in 1:(n - p + 1)
+        iszero(static[k]) && continue
+        prev = table[triindex(n - k, p - 1)]
+        iszero(prev) && continue
+        acc = acc + action(static[k], prev)
       end
-      next[m + 1] = SQA.simplify(acc)
+      acc = simplify_fn(acc)
+      table[triindex(n, p)] = acc
+      iszero(acc) || (residual = residual + (phase^p * (1 // factorial(p))) * acc)
     end
-    if !iszero(next[n + 1])
-      residual = residual + (im^p * (1 // factorial(p))) * next[n + 1]
-    end
-    prev = next
+    residual = simplify_fn(residual)
+    Sn = solve_order(residual)
+    static[n] = Sn
+    s_on_x0 = iszero(Sn) ? zero_e : simplify_fn(action(Sn, X[1]))
+    table[triindex(n, 1)] = simplify_fn(partial_1 + s_on_x0)
+    transformed[n + 1] = simplify_fn(residual + phase * s_on_x0)
   end
-  return SQA.simplify(residual)
-end
-
-function open_static_residual(S::Vector{SQA.SuperOperator}, Obar::Vector{SQA.QAdd}, n::Int)
-  residual = Obar[n + 1]
-  n == 1 && return residual
-  prev = Vector{SQA.QAdd}(undef, n + 1)
-  for j in 1:(n + 1)
-    prev[j] = Obar[j]
-  end
-  for p in 1:n
-    next = SQA.QAdd[zero(SQA.QAdd) for _ in 1:(n + 1)]
-    for m in p:n
-      acc = zero(SQA.QAdd)
-      for k in 1:min(m - p + 1, n - 1)
-        iszero(S[k]) && continue
-        iszero(prev[m - k + 1]) && continue
-        acc = acc + dual_apply(S[k], prev[m - k + 1])
-      end
-      next[m + 1] = SQA.simplify(acc)
-    end
-    if !iszero(next[n + 1])
-      residual = residual + (1 // factorial(p)) * next[n + 1]
-    end
-    prev = next
-  end
-  return SQA.simplify(residual)
+  return static, transformed
 end
 
 function series_ad_transform(S::Vector{T}, X::Vector{T}, phase, N::Int) where {T}
@@ -183,58 +143,34 @@ function series_ad_transform(S::Vector{T}, X::Vector{T}, phase, N::Int) where {T
   return Y
 end
 
-function periodic_delta_exp(A::Vector{P}, zero_p::P, M::Int) where {P<:PeriodicGenerator}
-  delta = P[zero_p for _ in 1:M]
-  power = P[A[k] for k in 1:M]
-  for k in 1:M
-    delta[k] = power[k]
-  end
-  for p in 2:M
-    next = P[zero_p for _ in 1:M]
-    weight = 1 // factorial(p)
-    for m in p:M
-      acc = zero_p
-      for k in 1:(m - p + 1)
-        acc = acc + periodic_product(A[k], power[m - k])
-      end
-      acc = SQA.simplify(acc)
-      next[m] = acc
-      delta[m] = delta[m] + weight * acc
-    end
-    power = next
-  end
-  for k in 1:M
-    delta[k] = SQA.simplify(delta[k])
-  end
-  return delta
-end
+exp_series_weight(p::Int) = 1 // factorial(p)
+log_series_weight(p::Int) = (-1)^(p - 1) // p
 
-function static_delta_exp(B::Vector{T}, zero_t::T, M::Int) where {T}
-  delta = T[zero_t for _ in 1:M]
-  power = T[B[k] for k in 1:M]
-  for k in 1:M
-    delta[k] = power[k]
-  end
+function series_delta_power(
+  mul::F, weight::W, X::Vector{T}, zero_x::T, M::Int
+) where {F,W,T}
+  out = T[X[k] for k in 1:M]
+  power = T[X[k] for k in 1:M]
   for p in 2:M
-    next = T[zero_t for _ in 1:M]
-    weight = 1 // factorial(p)
+    next = T[zero_x for _ in 1:M]
+    w = weight(p)
     for m in p:M
-      acc = zero_t
+      acc = zero_x
       for k in 1:(m - p + 1)
-        iszero(B[k]) && continue
+        iszero(X[k]) && continue
         iszero(power[m - k]) && continue
-        acc = acc + component_product(B[k], power[m - k])
+        acc = acc + mul(X[k], power[m - k])
       end
       acc = SQA.simplify(acc)
       next[m] = acc
-      delta[m] = delta[m] + weight * acc
+      iszero(acc) || (out[m] = out[m] + w * acc)
     end
     power = next
   end
   for k in 1:M
-    delta[k] = SQA.simplify(delta[k])
+    out[k] = SQA.simplify(out[k])
   end
-  return delta
+  return out
 end
 
 function periodic_static_delta_mul(
@@ -255,29 +191,6 @@ function periodic_static_delta_mul(
   return out
 end
 
-function periodic_delta_log(dP::Vector{P}, zero_p::P, M::Int) where {P<:PeriodicGenerator}
-  out = P[dP[k] for k in 1:M]
-  power = P[dP[k] for k in 1:M]
-  for p in 2:M
-    next = P[zero_p for _ in 1:M]
-    weight = (-1)^(p - 1) // p
-    for m in p:M
-      acc = zero_p
-      for k in 1:(m - p + 1)
-        acc = acc + periodic_product(dP[k], power[m - k])
-      end
-      acc = SQA.simplify(acc)
-      next[m] = acc
-      out[m] = out[m] + weight * acc
-    end
-    power = next
-  end
-  for k in 1:M
-    out[k] = SQA.simplify(out[k])
-  end
-  return out
-end
-
 function transform_micromotion(
   K_vv::Vector{PeriodicGenerator{T}}, S::Vector{T}, phase, wd::Symbolics.Num
 ) where {T}
@@ -288,12 +201,30 @@ function transform_micromotion(
   zero_p = periodic_generator(Dict{Int,T}(), wd)
   A = P[SQA.simplify(phase * K_vv[k]) for k in 1:M]
   B = T[SQA.simplify(phase * S[k]) for k in 1:M]
-  dP_vv = periodic_delta_exp(A, zero_p, M)
-  dW = static_delta_exp(B, zero_t, M)
+  dP_vv = series_delta_power(periodic_product, exp_series_weight, A, zero_p, M)
+  dW = series_delta_power(component_product, exp_series_weight, B, zero_t, M)
   dP = periodic_static_delta_mul(dP_vv, dW, wd, M)
-  L = periodic_delta_log(dP, zero_p, M)
+  L = series_delta_power(periodic_product, log_series_weight, dP, zero_p, M)
   inv_phase = inv(phase)
   return P[SQA.simplify(inv_phase * L[k]) for k in 1:M]
+end
+
+function finalize_static_gauge(
+  base::FloquetExpansion, S::Vector{T}, eff::Vector{T}, final_algorithm::ExpansionAlgorithm
+) where {T}
+  generator = base.generator
+  kick = transform_micromotion(
+    getfield(base, :micromotion_components), S, generator_phase(generator), generator.wd
+  )
+  return FloquetExpansion(
+    generator,
+    kick,
+    eff,
+    final_algorithm,
+    base.order,
+    Uncompleted(),
+    getfield(base, :provenance),
+  )
 end
 
 abstract type AbstractObservableSolver end
@@ -560,47 +491,68 @@ function ladder_pair(grading::SiteGrading)
   return (1 // 2) * (op1 + im * op2), (1 // 2) * (op1 - im * op2)
 end
 
-function op_eigen_branches(op::SQA.Op, sites::Dict{Int,SiteGrading})
+function op_dual_eigen_branches(
+  op::SQA.Op, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
+)
   s = only(SQA.acts_on(op))
-  grading = get(sites, s, nothing)
-  if isnothing(grading)
-    return Tuple{SQA.QAdd,SQA.CNum}[(qadd(op), zero(SQA.CNum))]
+  hg = get(h0_sites, s, nothing)
+  qg = get(q_sites, s, nothing)
+  if isnothing(hg) && isnothing(qg)
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
   end
-  if grading.kind == GRADING_BOSON
-    eig = SQA.is_create(op) ? grading.weight : -grading.weight
-    return Tuple{SQA.QAdd,SQA.CNum}[(qadd(op), eig)]
-  elseif grading.kind == GRADING_LEVEL
+  ref = isnothing(hg) ? qg : hg
+  if ref.kind == GRADING_BOSON
+    sign = SQA.is_create(op) ? 1 : -1
+    eh = isnothing(hg) ? zero(SQA.CNum) : sign * hg.weight
+    eq = isnothing(qg) ? zero(SQA.CNum) : sign * qg.weight
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
+  elseif ref.kind == GRADING_LEVEL
     i, j = SQA.transition_levels(op)
-    eig = grading.eigenvalues[i] - grading.eigenvalues[j]
-    return Tuple{SQA.QAdd,SQA.CNum}[(qadd(op), eig)]
+    eh = isnothing(hg) ? zero(SQA.CNum) : hg.eigenvalues[i] - hg.eigenvalues[j]
+    eq = isnothing(qg) ? zero(SQA.CNum) : qg.eigenvalues[i] - qg.eigenvalues[j]
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
   end
   op_axis = SQA.operator_axis(op)
-  if op_axis == grading.axis
-    return Tuple{SQA.QAdd,SQA.CNum}[(qadd(op), zero(SQA.CNum))]
+  if op_axis == ref.axis
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
   end
-  a1, _ = cyclic_axes(grading.axis)
-  plus_op, minus_op = ladder_pair(grading)
-  step = grading.kind == GRADING_PAULI ? 2 * grading.weight : grading.weight
+  a1, _ = cyclic_axes(ref.axis)
+  plus_op, minus_op = ladder_pair(ref)
+  mult = ref.kind == GRADING_PAULI ? 2 : 1
+  step_h = isnothing(hg) ? zero(SQA.CNum) : mult * hg.weight
+  step_q = isnothing(qg) ? zero(SQA.CNum) : mult * qg.weight
   if op_axis == a1
-    return Tuple{SQA.QAdd,SQA.CNum}[(plus_op, step), (minus_op, -step)]
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[
+      (plus_op, step_h, step_q), (minus_op, -step_h, -step_q)
+    ]
   end
-  return Tuple{SQA.QAdd,SQA.CNum}[(-im * plus_op, step), (im * minus_op, -step)]
+  return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[
+    (-im * plus_op, step_h, step_q), (im * minus_op, -step_h, -step_q)
+  ]
+end
+
+function term_dual_branches(
+  term::SQA.QTerm, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
+)
+  branches = Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(
+    one(SQA.QAdd), zero(SQA.CNum), zero(SQA.CNum)
+  )]
+  for op in term.ops
+    op_branches = op_dual_eigen_branches(op, h0_sites, q_sites)
+    next_branches = Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[]
+    for (acc_op, acc_h, acc_q) in branches, (f_op, fh, fq) in op_branches
+      push!(next_branches, (acc_op * f_op, acc_h + fh, acc_q + fq))
+    end
+    branches = next_branches
+  end
+  return branches
 end
 
 function solve_closed_static(solver::SemisimpleGradingSolver, R::SQA.QAdd)
   iszero(R) && return zero(SQA.QAdd)
   result = zero(SQA.QAdd)
   for (term, c) in R
-    branches = Tuple{SQA.QAdd,SQA.CNum}[(one(SQA.QAdd), zero(SQA.CNum))]
-    for op in term.ops
-      op_branches = op_eigen_branches(op, solver.sites)
-      next_branches = Tuple{SQA.QAdd,SQA.CNum}[]
-      for (acc_op, acc_eig) in branches, (f_op, f_eig) in op_branches
-        push!(next_branches, (acc_op * f_op, acc_eig + f_eig))
-      end
-      branches = next_branches
-    end
-    for (op_part, eig) in branches
+    for (op_part, eig, _) in term_dual_branches(term, solver.sites, solver.sites)
       cnum_iszero(eig) && continue
       result = result + exact_div(-im * c, eig) * op_part
     end
@@ -773,30 +725,43 @@ function solve_open_residual(solver::SemisimpleGradingSolver, Δ::SQA.QAdd)
   )
 end
 
-function solve_closed_series(
-  solver::S, Obar::Vector{SQA.QAdd}, order::Int
+function solve_observable_static_series(
+  solver::S, ::SQA.QAdd, Obar::Vector{SQA.QAdd}, ord::Int, ::Type{SQA.QAdd}
 ) where {S<:AbstractObservableSolver}
-  static = SQA.QAdd[zero(SQA.QAdd) for _ in 1:(order - 1)]
-  for n in 1:(order - 1)
-    residual = closed_static_residual(static, Obar, n)
-    static[n] = solve_closed_static(solver, residual)
-  end
+  static, _ = solve_static_series(
+    residual -> solve_closed_static(solver, residual),
+    SQA.commutator,
+    SQA.simplify,
+    Obar,
+    zero(SQA.QAdd),
+    im,
+    ord,
+  )
   return static
 end
 
-function solve_open_series(
-  solver::S, O::SQA.QAdd, Obar::Vector{SQA.QAdd}, order::Int
+function solve_observable_static_series(
+  solver::S, O::SQA.QAdd, Obar::Vector{SQA.QAdd}, ord::Int, ::Type{SQA.SuperOperator}
 ) where {S<:AbstractObservableSolver}
-  static = SQA.SuperOperator[zero(SQA.SuperOperator) for _ in 1:(order - 1)]
-  for n in 1:(order - 1)
-    residual = open_static_residual(static, Obar, n)
-    H_n = solve_closed_static(solver, residual)
-    S_unit =
-      iszero(H_n) ? zero(SQA.SuperOperator) : SQA.SuperOperator(SQA.hamiltonian_action(H_n))
-    remaining = SQA.simplify(residual + dual_apply(S_unit, O))
-    S_diss = solve_open_residual(solver, remaining)
-    static[n] = SQA.expand_completeness(S_unit + S_diss)
-  end
+  static, _ = solve_static_series(
+    residual -> begin
+      H_n = solve_closed_static(solver, residual)
+      S_unit = if iszero(H_n)
+        zero(SQA.SuperOperator)
+      else
+        SQA.SuperOperator(SQA.hamiltonian_action(H_n))
+      end
+      remaining = SQA.simplify(residual + dual_apply(S_unit, O))
+      S_diss = solve_open_residual(solver, remaining)
+      SQA.expand_completeness(S_unit + S_diss)
+    end,
+    dual_apply,
+    SQA.simplify,
+    Obar,
+    zero(SQA.SuperOperator),
+    1,
+    ord,
+  )
   return static
 end
 
@@ -813,22 +778,17 @@ function apply_static_gauge(
 )
   generator = base.generator
   ord = base.order
-  provenance = getfield(base, :provenance)
   O = gauge.observable
   solver = classify_observable(O, generator)
   base_eff = getfield(base, :effective_components)
-  base_kick = getfield(base, :micromotion_components)
-  ord == 1 && return FloquetExpansion(
-    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
-  )
+  ord == 1 && return finalize_static_gauge(base, SQA.QAdd[], base_eff, final_algorithm)
 
-  Obar = dressed_observable_average(base_kick, O, generator.wd, ord)
-  S = solve_closed_series(solver, Obar, ord)
-  eff = series_ad_transform(S, base_eff, im, ord)
-  kick = transform_micromotion(base_kick, S, -im, generator.wd)
-  return FloquetExpansion(
-    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+  Obar = dressed_observable_average(
+    getfield(base, :micromotion_components), O, generator.wd, ord
   )
+  S = solve_observable_static_series(solver, O, Obar, ord, SQA.QAdd)
+  eff = series_ad_transform(S, base_eff, -generator_phase(generator), ord)
+  return finalize_static_gauge(base, S, eff, final_algorithm)
 end
 
 function apply_static_gauge(
@@ -844,36 +804,16 @@ function apply_static_gauge(
 )
   generator = base.generator
   ord = base.order
-  provenance = getfield(base, :provenance)
   O = gauge.observable
   solver = classify_observable(O, generator)
   base_eff = getfield(base, :effective_components)
-  base_kick = getfield(base, :micromotion_components)
-  ord == 1 && return FloquetExpansion(
-    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
-  )
+  ord == 1 &&
+    return finalize_static_gauge(base, SQA.SuperOperator[], base_eff, final_algorithm)
 
-  Obar = dressed_observable_average(base_kick, O, generator.wd, ord)
-  S = solve_open_series(solver, O, Obar, ord)
-  eff = series_ad_transform(S, base_eff, -1, ord)
-  kick = transform_micromotion(base_kick, S, 1, generator.wd)
-  return FloquetExpansion(
-    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+  Obar = dressed_observable_average(
+    getfield(base, :micromotion_components), O, generator.wd, ord
   )
-end
-
-function observable_gauge_expansion(
-  generator::PeriodicGenerator{T}, algorithm::ObservableAlgorithm, order::Int, provenance::R
-) where {T<:GeneratorComponent,R<:FloquetProvenance}
-  order >= 1 || throw(ArgumentError("order must be >= 1"))
-  vv = floquet_expansion_impl(
-    generator, with_van_vleck_series(algorithm), order, provenance
-  )
-  return apply_static_gauge(algorithm.gauge, vv, algorithm)
-end
-
-function floquet_expansion_impl(
-  generator::PeriodicGenerator{T}, algorithm::ObservableAlgorithm, order::Int, provenance::R
-) where {T<:GeneratorComponent,R<:FloquetProvenance}
-  return observable_gauge_expansion(generator, algorithm, order, provenance)
+  S = solve_observable_static_series(solver, O, Obar, ord, SQA.SuperOperator)
+  eff = series_ad_transform(S, base_eff, -generator_phase(generator), ord)
+  return finalize_static_gauge(base, S, eff, final_algorithm)
 end

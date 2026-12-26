@@ -28,8 +28,8 @@ features:
     title: Symbolic operator algebra
     details: Build drives from SecondQuantizedAlgebra.jl expressions and retain exact symbolic coefficients throughout the expansion.
   - icon: 🌀
-    title: Multiple gauges
-    details: Choose VanVleck for phase-independent zero-average micromotion or GKSLNormalForm for a completely positive effective Lindbladian at every order.
+    title: Unified Floquet gauges
+    details: Choose VanVleck, FloquetMagnus, BrillouinWigner, DesCloizeaux, Cayley, ObservableGauge, BirkhoffNormalForm, BlockDiagonal, CompositeGauge, or GKSLNormalForm.
   - icon:
       src: https://sciml.ai/assets/favicon.png
       alt: SciML logo
@@ -43,13 +43,17 @@ features:
 CurrentModule = FloquetExpansions
 ```
 
-`FloquetExpansions.jl` computes high-frequency expansions for periodically driven quantum systems. Given a periodic generator ``\mathcal{G}(t)``—Hamiltonian or Liouvillian—it derives a static effective generator ``\mathcal{G}_\mathrm{eff}`` and the generator ``\mathcal{K}(t)`` of a periodic micromotion superoperator ``\mathcal{M}(t)=e^{\mathcal{K}(t)}`` such that
+`FloquetExpansions.jl` computes high-frequency expansions for periodically driven quantum systems. Given a periodic generator ``\mathcal{G}(t)`` (Hermitian Hamiltonian, non-Hermitian Hamiltonian, or Liouvillian), it derives a static effective generator ``\mathcal{G}_\mathrm{eff}`` and the generator ``\mathcal{K}(t)`` of a periodic micromotion superoperator ``\mathcal{M}(t)=e^{\mathcal{K}(t)}`` such that
 
 ```math
 \mathcal{V}(t,0) = \mathcal{M}(t) e^{t\mathcal{G}_\mathrm{eff}} \mathcal{M}(0)^{-1}.
 ```
 
-The package implements the van Vleck high-frequency expansion [Eckardt2015](@cite), a
+The package implements both [`HoriDeprit`](@ref) and [`BlochFeshbach`](@ref) expansions across
+free-algebra ``(L, f)`` gauges ([`VanVleck`](@ref) [Eckardt2015](@cite),
+[`FloquetMagnus`](@ref), [`BrillouinWigner`](@ref), [`DesCloizeaux`](@ref), [`Cayley`](@ref)),
+the observable-aligned [`ObservableGauge`](@ref) [Rahav2003](@cite), structural normal-form
+gauges ([`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), [`CompositeGauge`](@ref)), the
 completely positive [`GKSLNormalForm`](@ref) gauge for open systems, post-hoc positive
 completion, and a Floquet–Kraus one-period map expansion.
 
@@ -84,11 +88,14 @@ See the [Manual](manual/system.md) for the conceptual interface and API document
 
 ## Main Features
 
-### High-frequency expansion
+### High-frequency expansion and gauges
 
-[`floquet_expansion`](@ref) accepts a periodic generator, a symbolic time-dependent Hamiltonian,
-or a SecondQuantizedAlgebra `Lindbladian` or `SuperOperator`. Its result exposes [`effective_generator`](@ref) and [`micromotion`](@ref) without
-materializing a Floquet-Sambe matrix.
+[`floquet_expansion`](@ref) accepts a periodic generator, a symbolic time-dependent Hamiltonian
+(Hermitian or non-Hermitian), or a SecondQuantizedAlgebra `Lindbladian` or `SuperOperator`. Its
+result exposes [`effective_generator`](@ref) and [`micromotion`](@ref) without materializing a
+Floquet–Sambe matrix. See [Gauges](@ref gauges-manual) and
+[Floquet gauges](@ref floquet-gauges-theory) for choosing among free-algebra, observable-aligned,
+normal-form, block-diagonal, and composite gauges.
 
 ### GKSL normal form
 
