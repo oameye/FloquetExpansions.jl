@@ -58,6 +58,17 @@ end
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     generator, BlochFeshbach(ObservableGauge(σz)), 3
   )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BirkhoffNormalForm(σz), 3
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BlockDiagonal((1 // 2) * (one(σz) + σz)), 3
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator,
+    CompositeGauge(ObservableGauge(σz), BlockDiagonal((1 // 2) * (one(σz) + σz))),
+    3,
+  )
 
   liouvillian_generator = PeriodicGenerator(
     Dict(
