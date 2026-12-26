@@ -1,9 +1,11 @@
 """
     JumpAmplitude
 
-One continuous Kraus operator of a [`PeriodMapExpansion`](@ref): the retained amplitude ``K(u)`` of the
-jump records with ``q`` jumps at the fractional times ``0 < u_1 < \\dots < u_q < 1`` of the period,
-with its weight ``w``, nonnegative when the jump rates are. It contributes
+One continuous Kraus operator of a [`PeriodMapExpansion`](@ref).
+
+It holds the retained amplitude ``K(u)`` of the jump records with ``q`` jumps at the fractional
+times ``0 < u_1 < \\dots < u_q < 1`` of the period, together with its weight ``w``, which is
+nonnegative when the jump rates are. It contributes
 ``w \\int_{0<u_1<\\dots<u_q<1} K(u) \\rho K(u)^\\dagger \\, du`` to the map. Read it with
 [`weight`](@ref), [`amplitude`](@ref) and [`jump_times`](@ref).
 """

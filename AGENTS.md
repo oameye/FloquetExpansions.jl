@@ -19,7 +19,7 @@ The package is at v0.0.1 and its public API and internal representations are exp
 
 ## Git policy
 
-**Commits are the maintainer's to make.** Neither an agent nor a subagent runs `git commit`, `git push`, or another history-modifying git command unless explicitly instructed otherwise.
+Work on a feature branch (or a worktree under `.claude/worktrees/`), commit finished changes, push the branch, and open a pull request against `main`. Never push directly to `main`, never merge pull requests without explicit instruction, and do not rewrite shared history.
 
 ## Working
 

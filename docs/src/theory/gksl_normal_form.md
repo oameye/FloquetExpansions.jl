@@ -153,7 +153,7 @@ retained spectrum and changes the retained coefficients wherever some ``\mathcal
 compensating in the micromotion. For a driven Kerr oscillator with loss the normal form equals
 the van Vleck coefficients through ``\epsilon^3``. At ``\epsilon^4`` a channel ``a^2-2a^\dagger a``
 is born, and at ``\epsilon^6`` revisiting an earlier order opens the required dark directions so
-the normal form closes through ``\epsilon^6`` with an explicit polynomial static gauge.
+the normal form closes through ``\epsilon^7`` with an explicit polynomial static gauge.
 
 Not every periodic generator admits a positive static gauge at every order; for example, a
 purely number-dephasing driven oscillator with vanishing ``H_0`` cannot lift a negative dark
