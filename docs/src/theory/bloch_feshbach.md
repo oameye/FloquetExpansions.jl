@@ -185,6 +185,28 @@ to all sectors at once [Eckardt2015](@cite), whereas des Cloizeaux's normalizati
 the zero sector from the rest. The first difference appears at order ``\omega^{-3}`` or later, depending on which harmonics
 the drive contains.
 
+More generally, every algebra-agnostic gauge in this family is characterized by
+``L[f(\mathcal{K})] = 0`` for a normalized linear time functional ``L`` and analytic
+``f(x) = x + \sum_{p \ge 2} f_p x^p``:
+
+| Gauge | ``L`` | ``f(x)`` | Static factor ``N`` |
+| --- | --- | --- | --- |
+| Van Vleck | ``\langle \cdot \rangle`` | ``x`` | ``\langle \log(\Omega N) \rangle = 0`` |
+| Floquet--Magnus | ``\delta_{t_0}`` | ``x`` | ``\Omega(t_0)^{-1}`` |
+| Brillouin--Wigner | ``\langle \cdot \rangle`` | ``e^x - 1`` | ``1`` |
+| Des Cloizeaux | ``\langle \cdot \rangle`` | ``\sinh x`` | ``\langle \Omega^{-1} \rangle^{1/2}`` |
+| Cayley | ``\langle \cdot \rangle`` | ``2 \tanh(x/2)`` | ``\langle (\Omega N - 1)(\Omega N + 1)^{-1} \rangle = 0`` |
+
+Any real odd ``f`` (such as ``\sinh x`` or ``2\tanh(x/2)``) preserves Hermiticity for Hamiltonians
+and trace annihilation plus Hermiticity preservation for Liouvillians, agrees with the van Vleck
+gauge through order ``\omega^{-2}``, and first differs at order ``\omega^{-3}`` by
+``f_3 [\langle (\mathcal{K}_{\mathrm{VV}}^{(1)})^3 \rangle, \mathcal{G}_0]``. In particular,
+for the des Cloizeaux gauge ``\langle \sinh \mathcal{K} \rangle = 0``, the identity
+``S_{\mathrm{bi}} = \langle \Omega^{-1} \rangle^{-1}`` reduces to ``S = \langle \Omega^\dagger \Omega \rangle``
+for Hermitian Hamiltonians while giving an exact trace-annihilating, Hermiticity-preserving
+biorthogonal generalization for non-Hermitian and Liouvillian generators without requiring an
+adjoint.
+
 ## Open systems and complete positivity
 
 For a Liouvillian, ``\mathcal{G}=\mathcal{L}``, and every step above is algebraic: ``\Omega``,

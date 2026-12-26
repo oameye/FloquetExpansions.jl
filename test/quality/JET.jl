@@ -40,6 +40,18 @@ end
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     generator, BlochFeshbach(BrillouinWigner()), 3
   )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, DesCloizeaux(), 4
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BlochFeshbach(DesCloizeaux()), 4
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, Cayley(), 4
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BlochFeshbach(Cayley()), 4
+  )
 
   liouvillian_generator = PeriodicGenerator(
     Dict(
