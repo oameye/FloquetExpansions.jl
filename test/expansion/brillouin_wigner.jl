@@ -190,8 +190,11 @@ end
   @test bw_vanishes(effective_component(leading, 0) - H[0])
   @test iszero(micromotion(leading))
 
-  bad = PeriodicGenerator(Dict(1 => σx, -1 => σy), ω_bw_alg)
-  @test_throws ArgumentError floquet_expansion(bad, BrillouinWigner(), 2)
+  nonherm = PeriodicGenerator(Dict(1 => σx, -1 => σy), ω_bw_alg)
+  @test bw_vanishes(
+    effective_component(floquet_expansion(nonherm, HoriDeprit(BrillouinWigner()), 2), 1) -
+    effective_component(floquet_expansion(nonherm, BlochFeshbach(BrillouinWigner()), 2), 1),
+  )
   @test_throws ArgumentError floquet_expansion(H, BrillouinWigner(), 0)
 end
 
