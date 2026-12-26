@@ -164,6 +164,20 @@ Since ``\Lambda`` equals the Lie-transform micromotion, it is a Lie series in th
 holds for ``\mathcal{G}_{\mathrm{eff}}=N^{-1}\mathcal{B}N``, which equals the Lie-transform
 effective generator, although ``\mathcal{B}`` and ``N`` separately are not Lie series.
 
+The same wave-operator relation yields the Floquet--Magnus gauge anchored at ``t_0`` by choosing the
+static factor ``N = \Omega(t_0)^{-1}`` instead, so that ``\Lambda_{\mathrm{FM}}(t_0) = 0``:
+
+~~~math
+\Lambda_{\mathrm{FM}}(t) = \log\!\left(\Omega(t)\Omega(t_0)^{-1}\right),
+\qquad
+\mathcal{G}_{\mathrm{FM}}(t_0) = \Omega(t_0)\mathcal{B}\Omega(t_0)^{-1}.
+~~~
+
+Both ``\Lambda_{\mathrm{FM}}(t)`` and ``\mathcal{G}_{\mathrm{FM}}(t_0)`` are Lie series in the drive
+harmonics [Mikami2016Brillouin](@cite), and a nonzero ``t_0`` reduces to the ``t_0 = 0`` word series
+by shifting each input harmonic ``\mathcal{G}_m \mapsto \mathcal{G}_m e^{-im\omega t_0}`` and
+shifting the micromotion harmonics back by ``e^{+il\omega t_0}``.
+
 For a Hamiltonian, ``N=S^{-1/2}V`` with ``V`` unitary, so the van Vleck and des Cloizeaux
 Hamiltonians differ by a static unitary rotation of the zero sector. They are not equal in general.
 The van Vleck gauge decouples every pair of Fourier sectors, which is the canonical form applied

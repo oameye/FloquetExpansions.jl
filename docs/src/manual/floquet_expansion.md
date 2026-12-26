@@ -19,7 +19,9 @@ e^{t\mathcal{G}_\mathrm{eff}}
 
 Here ``\mathcal{G}_\mathrm{eff}`` is time independent and ``\mathcal{K}(t)`` is the periodic
 generator of the micromotion map. The package provides the [`VanVleck`](@ref) gauge
-[VanVleck1929, Eckardt2015](@cite) and, for open systems, the [`GKSLNormalForm`](@ref) gauge.
+[VanVleck1929, Eckardt2015](@cite), the stroboscopic [`FloquetMagnus`](@ref) gauge
+[Casas2001, Blanes2009, Bukov2015](@cite), and, for open systems, the
+[`GKSLNormalForm`](@ref) gauge.
 Hamiltonian and Liouvillian inputs use the same expansion algorithms once they have been
 expressed as [`PeriodicGenerator`](@ref) values; the corresponding extension to periodic
 Lindblad generators is discussed in [Ikeda2021, Schnell2021](@cite).
@@ -34,11 +36,12 @@ The effective generator and micromotion are a gauge-dependent split of the same 
 ```
 
 This convention makes the effective generator independent of the initial phase used to describe
-the drive [Eckardt2015, Bukov2015, Goldman2014](@cite). A stroboscopic Floquet gauge instead chooses a
-reference time ``t_0`` and normalizes the two-point micromotion map as
-``\mathcal{P}_{t_0}(t)=\mathcal{M}(t)\mathcal{M}(t_0)^{-1}``, so that
-``\mathcal{P}_{t_0}(t_0)=I``; its effective generator generally depends on ``t_0``
-[Bukov2015](@cite). [`Gauge`](@ref) is the extension point for additional choices.
+the drive [Eckardt2015, Bukov2015, Goldman2014](@cite). The [`FloquetMagnus`](@ref) gauge
+instead anchors the micromotion at a reference time ``t_0`` by requiring
+``\mathcal{K}(t_0) = 0``, so ``\mathcal{M}(t_0) = I`` and the effective generator describes the
+stroboscopic one-period evolution starting at ``t_0``; its retained coefficients generally
+depend on ``t_0`` [Bukov2015](@cite). [`Gauge`](@ref) is the extension point for additional
+choices.
 
 ```@docs
 Gauge
@@ -46,6 +49,7 @@ Gauge
 
 ```@docs
 VanVleck
+FloquetMagnus
 ```
 
 A truncated van Vleck Liouvillian need not be completely positive. [`GKSLNormalForm`](@ref) is

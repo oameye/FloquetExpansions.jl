@@ -116,7 +116,8 @@ end
   @test_throws MethodError PeriodicGenerator(1 => a, -1 => a', w)
   @test_throws ArgumentError X + PeriodicGenerator(Dict(1 => a, -1 => a'), 2w)
   @test_throws ArgumentError SQA.commutator(X, PeriodicGenerator(Dict(1 => a'), 2w))
-  @test_throws MethodError X(0.4)
+  @test vanishes(X(0) - (a + a'))
+  @test vanishes(X(0.4) - (expim(-0.4 * w) * a + expim(0.4 * w) * a'))
 end
 
 @testset "constructors normalize zero harmonics" begin
