@@ -218,7 +218,7 @@ Select the observable-aligned (generalized Rahav) gauge for a nonzero, non-scala
 
 Applying a static similarity order by order from [`VanVleck`](@ref) enforces exact
 ``\\langle \\mathcal{D}(O) \\rangle = O`` on canonical `PhaseSpace` coordinates ``x`` or ``p``
-[Rahav2003, Rahav2003PRL, Grozdanov1988](@cite), minimal-distortion eigenbasis alignment
+[Grozdanov1988, Rahav2003](@cite), minimal-distortion eigenbasis alignment
 ``[O, \\langle \\mathcal{D}(O) \\rangle] = 0`` for bounded or discrete closed observables
 (involutory operators and semisimple gradings) while keeping ``H_{\\mathrm{eff}}`` Hermitian,
 and exact Heisenberg alignment ``\\langle \\mathcal{D}^\\dagger(O) \\rangle = O`` via a
@@ -320,14 +320,14 @@ Select the block-diagonalizing Floquet gauge for a nontrivial Hermitian projecto
 (``P^2 = P``, ``P^\\dagger = P``).
 
 For closed Hamiltonians with block-diagonal ``H_0`` and disjoint block spectra, it removes all
-``P``–``Q`` couplings (``Q = I - P``) while preserving Hermiticity (Floquet Schrieffer–Wolff
-[SchriefferWolff1966, Bravyi2011, Bukov2016, Wang2024Floquet, ArayaDay2025](@cite)). For
-finite-level open systems where ``P \\rho P`` is invariant under ``\\mathcal{L}_0`` and
-spectrally separated from its complement, it decouples the slow manifold via exact Sylvester
-equations while preserving TP/HP (Floquet adiabatic elimination [Kessler2012, Reiter2012,
-Macieszczak2016, Azouit2017](@cite)); higher-order open adiabatic elimination can leave the
-GKSL cone regardless of slow-manifold gauge [Tokieda2024](@cite). See
-[Floquet gauges](@ref floquet-gauges-theory).
+``P``–``Q`` couplings (``Q = I - P``) while preserving Hermiticity via Floquet
+Schrieffer–Wolff decoupling [SchriefferWolff1966, Bravyi2011, Bukov2016, Wang2024Floquet,
+ArayaDay2025](@cite). For finite-level open systems where ``P \\rho P`` is invariant under
+``\\mathcal{L}_0`` and spectrally separated from its complement, it decouples the slow manifold
+via exact Sylvester equations while preserving TP/HP through Floquet adiabatic elimination
+[Kessler2012, Reiter2012, Macieszczak2016, Azouit2017](@cite); higher-order open adiabatic
+elimination can leave the GKSL cone regardless of slow-manifold gauge [Tokieda2024](@cite).
+See [Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 

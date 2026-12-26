@@ -8,8 +8,7 @@
 #    flags exact multiphoton resonances immediately [Shillito2022](@cite).
 # 2. [`ObservableGauge`](@ref) on canonical phase-space coordinates recovers the Rahav gauge
 #    ``\langle \mathcal{D}(x) \rangle = x`` while illustrating Rahav, Gilary, and Fishman's
-#    irreducible ``\omega^{-4}`` position-dependent kinetic term [Grozdanov1988, Rahav2003,
-#    Rahav2003PRL](@cite).
+#    irreducible ``\omega^{-4}`` position-dependent kinetic term [Grozdanov1988, Rahav2003](@cite).
 
 using FloquetExpansions
 using LinearAlgebra
@@ -116,7 +115,7 @@ end
 # overdetermined at ``\omega^{-4}`` whenever ``\partial_x^2 V(x) \neq 0``
 # [Grozdanov1988](@cite). Rahav, Gilary, and Fishman resolved this by aligning only the
 # position coordinate, ``\langle \mathcal{D}(x) \rangle = x``, so that the effective coordinate
-# tracks the cycle-averaged physical position [Rahav2003, Rahav2003PRL](@cite).
+# tracks the cycle-averaged physical position [Rahav2003](@cite).
 
 ps = PhaseSpace(:rahav_story)
 x = Position(ps, :x)
@@ -137,7 +136,7 @@ effective_component(rh_r, 2)
 simplify(effective_component(rh_r, 4) - effective_component(vv_r, 4))
 
 # Inspecting the full fourth-order Rahav Hamiltonian reveals a classic subtlety emphasized by
-# Rahav et al. [Rahav2003PRL](@cite): enforcing ``\langle \mathcal{D}(x) \rangle = x`` does not
+# [Rahav2003PRL](@citet): enforcing ``\langle \mathcal{D}(x) \rangle = x`` does not
 # eliminate all momentum dependence; an irreducible position-dependent kinetic term
 # ``\propto x^2 p^2 / \omega^4`` persists alongside the quantum potential correction:
 
@@ -146,5 +145,6 @@ effective_component(rh_r, 4)
 # ## References
 #
 # ```@bibliography
+# Pages = ["driven_oscillator_gauges.md"]
 # Canonical = false
 # ```

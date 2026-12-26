@@ -280,5 +280,6 @@ plot(
 # ## References
 #
 # ```@bibliography
+# Pages = ["floquet_gauges.md"]
 # Canonical = false
 # ```

@@ -225,5 +225,6 @@ plot(
 # ## References
 #
 # ```@bibliography
+# Pages = ["normal_forms_and_subspaces.md"]
 # Canonical = false
 # ```

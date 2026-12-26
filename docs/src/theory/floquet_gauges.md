@@ -49,7 +49,7 @@ Equivalently, with ``\mathcal{M} = e^{\mathcal{K}} = 1 + A`` and
 Lie-transform and Bloch wave-operator recurrences.
 
 | Gauge | ``L`` | ``f(x)`` | Static factor ``N`` from ``\Omega`` | Lie series | Closed ``H`` | Open ``\mathcal{L}`` |
-| --- | --- | --- | --- | --- | --- | --- |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Van Vleck | ``\langle \cdot \rangle`` | ``x`` | ``\langle \log(\Omega N) \rangle = 0`` | Yes | Hermitian | TP and HP |
 | Floquet–Magnus | ``\delta_{t_0}`` | ``x`` | ``\Omega(t_0)^{-1}`` | Yes | Hermitian | TP and HP |
 | Brillouin–Wigner | ``\langle \cdot \rangle`` | ``e^x - 1`` | ``1`` | No (``\mathcal{K}^2``) | Non-Hermitian from ``\omega_d^{-2}`` | TP and HP |
@@ -84,23 +84,22 @@ Hermiticity preservation (open) if and only if ``L`` is real (``w_{-m} = \overli
 ```
 
 with ``f_3 = 0`` for van Vleck, ``f_3 = +1/6`` for des Cloizeaux, and ``f_3 = -1/12`` for
-Cayley [^cayley-note]. Because ``f_3 \neq 0`` introduces associative products, nonlinear odd
+Cayley [^1]. Because ``f_3 \neq 0`` introduces associative products, nonlinear odd
 gauges lose linked-cluster additivity at ``\mathcal{O}(\mathcal{K}^3)``.
 
 Setting ``f(x) = e^x - 1`` gives Bloch's intermediate normalization ``\langle\Omega\rangle = 1``
 and the Brillouin–Wigner generator ``\mathcal{B}`` [Bloch1958, Mikami2016Brillouin](@cite). Its
 zero eigenmode in open systems equals the period-averaged steady state
 ``\langle\rho_{\mathrm{NESS}}(t)\rangle`` directly, while ``f_2 = 1/2`` breaks Hermiticity and
-additivity from ``\omega_d^{-2}`` [^bw-note]. Imposing ``\langle\sinh\mathcal{K}\rangle = 0``
+additivity from ``\omega_d^{-2}`` [^2]. Imposing ``\langle\sinh\mathcal{K}\rangle = 0``
 yields the closed-form static factor ``N = \langle\Omega^{-1}\rangle^{1/2}``, biorthogonal
 metric ``S_{\mathrm{bi}} = \langle\Omega^{-1}\rangle^{-1}``, and effective generator
 ``\mathcal{G}_{\mathrm{dC}} = S_{\mathrm{bi}}^{1/2} \mathcal{B} S_{\mathrm{bi}}^{-1/2}``. For
 Hermitian Hamiltonians, ``\Omega^{-1} = \Omega^\dagger`` recovers des Cloizeaux's polar
-Hermitianization ``S = \langle\Omega^\dagger\Omega\rangle`` [DesCloizeaux1960, Kvaal2008,
-Bravyi2011](@cite), minimizing the chordal distance
+Hermitianization ``S = \langle\Omega^\dagger\Omega\rangle`` [DesCloizeaux1960, Kvaal2008, Bravyi2011](@cite), minimizing the chordal distance
 ``\tfrac{1}{2}\langle\|\mathcal{M}(t) - I\|_{\mathrm{HS}}^2\rangle``; for non-Hermitian and
 open generators, ``S_{\mathrm{bi}}`` preserves ``\mathcal{PT}``, ``\eta``-pseudo-Hermitian, and
-TP/HP structure without an adjoint [^dc-ep].
+TP/HP structure without an adjoint [^3].
 
 Because every ``(L, f)`` step uses only associative products and commutators, all five gauges
 apply directly to non-Hermitian bare Hamiltonians. In the one-period Floquet–Kraus expansion,
@@ -108,11 +107,11 @@ static factors ``W`` and ``W^{-1}`` cancel telescopically at every order, so all
 ``(L, f)`` gauges produce the identical period map; see
 [Floquet–Kraus period map](@ref floquet-kraus-theory).
 
-[^cayley-note]: Writing ``\mathcal{C} = 2\tanh(\mathcal{K}/2)`` gives the rational Cayley map ``\mathcal{M} = (1 + \mathcal{C}/2)(1 - \mathcal{C}/2)^{-1}`` with ``\langle\mathcal{C}\rangle = 0``. In Lie-group integration, the Cayley map preserves quadratic Lie groups such as ``U(n)``, has poles as ``\|\mathcal{K}\| \to \pi``, and does not preserve general non-quadratic Lie groups [Iserles2000, Iserles2001](@cite).
+[^1]: Writing ``\mathcal{C} = 2\tanh(\mathcal{K}/2)`` gives the rational Cayley map ``\mathcal{M} = (1 + \mathcal{C}/2)(1 - \mathcal{C}/2)^{-1}`` with ``\langle\mathcal{C}\rangle = 0``. In Lie-group integration, the Cayley map preserves quadratic Lie groups such as ``U(n)``, has poles as ``\|\mathcal{K}\| \to \pi``, and does not preserve general non-quadratic Lie groups [Iserles2000, Iserles2001](@cite).
 
-[^bw-note]: On noninteracting subsystems ``H_A \otimes I + I \otimes H_B``, ``\mathcal{B}^{(2)}`` generates spurious two-body cross-terms and responds to pure scalar shifts ``\mu\cos(\omega_d t)I`` [Mikami2016Brillouin](@cite).
+[^2]: On noninteracting subsystems ``H_A \otimes I + I \otimes H_B``, ``\mathcal{B}^{(2)}`` generates spurious two-body cross-terms and responds to pure scalar shifts ``\mu\cos(\omega_d t)I`` [Mikami2016Brillouin](@cite).
 
-[^dc-ep]: In non-Hermitian systems, ``S_{\mathrm{bi}}`` becomes singular where left and right eigenstates coalesce at an exceptional point [Sternheim1972](@cite).
+[^3]: In non-Hermitian systems, ``S_{\mathrm{bi}}`` becomes singular where left and right eigenstates coalesce at an exceptional point [Sternheim1972](@cite).
 
 ## Observable-aligned (generalized Rahav) gauge
 
@@ -135,8 +134,7 @@ defect ``R_n`` via ``S_n = -i\operatorname{ad}_O^+(R_n)`` unifies three regimes:
 - **Canonical coordinates.** For ``O = \hat{x}`` or ``\hat{p}`` (``[\hat{x}, \hat{p}] = i``),
   ``\operatorname{ad}_{\hat{x}} = i\partial_p`` is surjective on polynomials and unitary point
   transformations act freely on ``\mathbb{R}``, giving exact
-  ``\langle\mathcal{D}(O)\rangle = O`` to arbitrary order [Rahav2003, Rahav2003PRL](@cite)
-  [^rahav-note].
+  ``\langle\mathcal{D}(O)\rangle = O`` to arbitrary order [Rahav2003](@cite) [^4].
 - **Bounded closed observables.** Cycle-averaged unitary dressing is a unital mixed-unitary
   channel that strictly contracts the spectrum of ``O``, whereas static unitary conjugation is
   isospectral. Minimizing ``\langle\|W^\dagger \mathcal{D}_{\mathrm{VV}}(O, t) W - O\|_2^2\rangle``
@@ -148,10 +146,10 @@ defect ``R_n`` via ``S_n = -i\operatorname{ad}_O^+(R_n)`` unifies three regimes:
   TP/HP dissipator solving ``\mathcal{S}_n^{\mathrm{diss},\dagger}(O) = -\Delta_n`` on
   ``\ker(\operatorname{ad}_O)`` gives exact ``\langle\mathcal{D}^\dagger(O)\rangle = O``,
   making bare ``\operatorname{Tr}(O\rho_{\mathrm{eff}})`` equal
-  ``\langle\operatorname{Tr}(O\rho_{\mathrm{NESS}}(t))\rangle`` (at the possible cost of
-  leaving the GKSL cone [Schnell2021](@cite)).
+  ``\langle\operatorname{Tr}(O\rho_{\mathrm{NESS}}(t))\rangle``, though this can leave the
+  GKSL cone [Schnell2021](@cite).
 
-[^rahav-note]: Aligning both ``\hat{x}`` and ``\hat{p}`` simultaneously is overdetermined at ``\omega_d^{-4}`` whenever ``\partial^2 V \neq 0`` [Grozdanov1988](@cite). Aligning ``\hat{x}`` eliminates the ``\omega_d^{-3}`` momentum-linear term while retaining an irreducible ``\omega_d^{-4}`` position-dependent kinetic term ``\hat{p}^2 g(\hat{x})`` [Rahav2003, Rahav2003PRL](@cite).
+[^4]: Aligning both ``\hat{x}`` and ``\hat{p}`` simultaneously is overdetermined at ``\omega_d^{-4}`` whenever ``\partial^2 V \neq 0`` [Grozdanov1988](@cite). Aligning ``\hat{x}`` eliminates the ``\omega_d^{-3}`` momentum-linear term while retaining an irreducible ``\omega_d^{-4}`` position-dependent kinetic term ``\hat{p}^2 g(\hat{x})`` [Rahav2003PRL](@cite).
 
 ## Structural normal-form gauges and composition
 
@@ -166,16 +164,15 @@ Static gauge freedom can also enforce structural normal forms directly inside th
   ``[\operatorname{ad}_{-iQ}, \mathcal{L}_{\mathrm{eff}}] = 0``.
 - **Block diagonalization.** Given a Hermitian projector ``P`` (``Q = I - P``), solving the
   Sylvester equation ``H_0^{PP} S_n^{PQ} - S_n^{PQ} H_0^{QQ} = -i R_n^{PQ}`` for closed
-  block-diagonal ``H_0`` with disjoint block spectra removes all ``P``–``Q`` couplings
-  (Floquet Schrieffer–Wolff [SchriefferWolff1966, Bravyi2011, Bukov2016, Brion2007,
-  Wang2024Floquet, ArayaDay2025](@cite)). For finite-level Liouvillians where
-  ``\Pi_P(\rho) = P\rho P`` is invariant under ``\mathcal{L}_0`` and spectrally separated from
-  ``\Pi_Q = \mathcal{I} - \Pi_P``, the slow–fast Sylvester equations decouple the slow manifold
-  while preserving TP/HP (Floquet adiabatic elimination [Kessler2012, Reiter2012,
-  Macieszczak2016, Azouit2017](@cite)) [^ae-cp].
+  block-diagonal ``H_0`` with disjoint block spectra removes all ``P``–``Q`` couplings,
+  known as Floquet Schrieffer–Wolff [SchriefferWolff1966, Bravyi2011, Bukov2016, Brion2007, Wang2024Floquet, ArayaDay2025](@cite).
+  For finite-level Liouvillians where ``\Pi_P(\rho) = P\rho P`` is invariant under
+  ``\mathcal{L}_0`` and spectrally separated from ``\Pi_Q = \mathcal{I} - \Pi_P``, the
+  slow–fast Sylvester equations decouple the slow manifold while preserving TP/HP, performing
+  Floquet adiabatic elimination [Kessler2012, Reiter2012, Macieszczak2016, Azouit2017](@cite) [^5].
 - **Gauge composition.** Static similarities form a non-commutative group: applying
   ``W_{\mathrm{outer}}`` after ``W_{\mathrm{inner}}`` produces total static factor
   ``W = W_{\mathrm{outer}} W_{\mathrm{inner}}`` with unchanged spectrum. The outer condition
   holds strictly, while the inner condition survives when the defining operators commute.
 
-[^ae-cp]: Higher-order open adiabatic elimination intrinsically violates complete positivity regardless of slow-manifold gauge [Tokieda2024](@cite); block diagonalization is therefore a spectral and subspace reduction rather than a CP-enforcing gauge.
+[^5]: Higher-order open adiabatic elimination intrinsically violates complete positivity regardless of slow-manifold gauge [Tokieda2024](@cite); block diagonalization is therefore a spectral and subspace reduction rather than a CP-enforcing gauge.
