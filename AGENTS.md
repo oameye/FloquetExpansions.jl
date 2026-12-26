@@ -23,7 +23,7 @@ Work on a feature branch (or a worktree under `.claude/worktrees/`), commit fini
 
 ## Working
 
-For a source, test, documentation, or dependency change, read [`docs/agents/development.md`](docs/agents/development.md). It owns the gate loop. The important distinction is that **`make test` and `make jet` are separate gates and neither covers the other.** Run `make help` for the repository's local targets.
+For a source, test, documentation, or dependency change, read [`docs/agents/development.md`](docs/agents/development.md). It owns the gate loop. The important distinction is that **`make test` and `make quality` (including `make jet`) are separate gates and neither covers the other.** Run `make help` for the repository's local targets.
 
 For a page under `docs/src/` or a public docstring, also read [`docs/agents/documentation.md`](docs/agents/documentation.md).
 

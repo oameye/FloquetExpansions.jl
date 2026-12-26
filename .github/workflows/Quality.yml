@@ -1,0 +1,105 @@
+name: Quality
+
+on:
+  push:
+    branches:
+      - 'main'
+    paths:
+      - '.github/workflows/Quality.yml'
+      - 'Project.toml'
+      - 'src/**'
+      - 'ext/**'
+      - 'test/**'
+      - 'lib/**'
+      - 'docs/src/**'
+  pull_request:
+    branches:
+      - 'main'
+    paths:
+      - '.github/workflows/Quality.yml'
+      - 'Project.toml'
+      - 'src/**'
+      - 'ext/**'
+      - 'test/**'
+      - 'lib/**'
+      - 'docs/src/**'
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+env:
+  JULIA_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+
+jobs:
+  contracts:
+    name: Contracts (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    if: ${{ !github.event.pull_request.draft }}
+    permissions:
+      actions: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: FloquetExpansions
+            project: test
+            dir: test/quality
+            develop: 'Pkg.develop([PackageSpec(path="lib/ExactSpectrahedra"), PackageSpec(path=".")])'
+            contracts: 'Aqua CheckConcreteStructs Documenter ExplicitImports JET'
+          - package: ExactSpectrahedra
+            project: lib/ExactSpectrahedra/test
+            dir: lib/ExactSpectrahedra/test/quality
+            develop: 'Pkg.develop(PackageSpec(path="lib/ExactSpectrahedra"))'
+            contracts: 'Aqua CheckConcreteStructs Documenter ExplicitImports JET'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v3
+        with:
+          show-versioninfo: true
+          version: '1.13'
+          arch: x64
+      - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};package=${{ matrix.package }}
+          include-matrix: false
+      - name: Set up ${{ matrix.package }} test environment
+        run: julia --project=${{ matrix.project }} -e 'using Pkg; ${{ matrix.develop }}; Pkg.instantiate()'
+      - name: Run ${{ matrix.package }} quality contracts
+        run: |
+          set -uo pipefail
+          pkg="${{ matrix.package }}"
+          project="${{ matrix.project }}"
+          dir="${{ matrix.dir }}"
+          {
+            echo "### Quality Contracts: \`${pkg}\`"
+            echo ""
+            echo "| Contract | Status | Duration |"
+            echo "| --- | --- | ---: |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=0
+          for name in ${{ matrix.contracts }}; do
+            echo "::group::${pkg} / ${name}.jl"
+            start=$(date +%s)
+            if julia --project="${project}" "${dir}/${name}.jl"; then
+              status="PASS"
+            else
+              status="FAIL"
+              failed=1
+            fi
+            elapsed=$(( $(date +%s) - start ))
+            echo "::endgroup::"
+            echo "| \`${name}\` | ${status} | ${elapsed}s |" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "${failed}"

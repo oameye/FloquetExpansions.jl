@@ -6,20 +6,20 @@ on:
       - 'main'
     paths:
       - '.github/workflows/Tests.yml'
-      - 'lib/**'
       - 'src/**'
       - 'ext/**'
       - 'test/**'
+      - 'lib/**'
       - 'Project.toml'
   pull_request:
     branches:
       - 'main'
     paths:
       - '.github/workflows/Tests.yml'
-      - 'lib/**'
       - 'src/**'
       - 'ext/**'
       - 'test/**'
+      - 'lib/**'
       - 'Project.toml'
     types:
       - opened
@@ -28,31 +28,35 @@ on:
       - ready_for_review
 
 concurrency:
-  # Skip intermediate builds: always.
-  # Cancel intermediate builds: only if it is a pull request build.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
 
 env:
-  JULIA_NUM_THREADS: 11
+  JULIA_NUM_THREADS: 4
+  OPENBLAS_NUM_THREADS: 1
+  OMP_NUM_THREADS: 1
 
 jobs:
   test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 300
-    permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
       actions: write
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        version:
-          - '1'
-        os:
-          - ubuntu-latest
-        arch:
-          - x64
+        include:
+          - package: FloquetExpansions
+            is_root: true
+            timeout: 180
+          - package: ExactSpectrahedra
+            is_root: false
+            timeout: 30
+            project: lib/ExactSpectrahedra/test
+            script: lib/ExactSpectrahedra/test/runtests.jl
+            develop: 'Pkg.develop(PackageSpec(path="lib/ExactSpectrahedra"))'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,21 +64,49 @@ jobs:
       - uses: julia-actions/setup-julia@v3
         with:
           show-versioninfo: true
-          version: ${{ matrix.version }}
-          arch: ${{ matrix.arch }}
+          version: '1.13'
+          arch: x64
       - uses: julia-actions/cache@v3
+        with:
+          cache-name: julia-cache;workflow=${{ github.workflow }};job=${{ github.job }};package=${{ matrix.package }}
+          include-matrix: false
+
+      # Root package: build, test with coverage, and upload coverage report.
       - uses: julia-actions/julia-buildpkg@v1
-      - name: Test ExactSpectrahedra subpackage
-        run: julia --project=lib/ExactSpectrahedra -e 'using Pkg; Pkg.test(; coverage=true)'
+        if: matrix.is_root
       - uses: julia-actions/julia-runtest@v1
+        if: matrix.is_root
       - uses: julia-actions/julia-processcoverage@v1
+        if: matrix.is_root
         with:
           directories: src,lib/ExactSpectrahedra/src
-        if: ${{ matrix.version == '1' }}
+      - uses: actions/upload-artifact@v7
+        if: matrix.is_root
+        with:
+          name: coverage-lcov
+          path: lcov.info
       - uses: codecov/codecov-action@v7
+        if: matrix.is_root
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          file: lcov.info
+          files: lcov.info
           name: codecov-umbrella
           fail_ci_if_error: false
-        if: ${{ matrix.version == '1' }}
+
+      # Companion packages under lib/.
+      - name: Set up ${{ matrix.package }} test environment
+        if: ${{ !matrix.is_root }}
+        run: julia --project=${{ matrix.project }} -e 'using Pkg; ${{ matrix.develop }}; Pkg.instantiate()'
+      - name: Run ${{ matrix.package }} suite
+        if: ${{ !matrix.is_root }}
+        run: |
+          start=$(date +%s)
+          julia --project=${{ matrix.project }} ${{ matrix.script }}
+          elapsed=$(( $(date +%s) - start ))
+          {
+            echo "### Test Suite: \`${{ matrix.package }}\`"
+            echo ""
+            echo "| Package | Julia | Duration |"
+            echo "| --- | --- | ---: |"
+            echo "| \`${{ matrix.package }}\` | 1.13 | ${elapsed}s |"
+          } >> "$GITHUB_STEP_SUMMARY"
