@@ -28,8 +28,8 @@ features:
     title: Symbolic operator algebra
     details: Build drives from SecondQuantizedAlgebra.jl expressions and retain exact symbolic coefficients throughout the expansion.
   - icon: 🌀
-    title: Different gauges
-    details: Use a zero-average micromotion generator, making the effective generator independent of the drive's initial phase.
+    title: Multiple gauges
+    details: Choose VanVleck for phase-independent zero-average micromotion or GKSLNormalForm for a completely positive effective Lindbladian at every order.
   - icon:
       src: https://sciml.ai/assets/favicon.png
       alt: SciML logo
@@ -49,7 +49,9 @@ CurrentModule = FloquetExpansions
 \mathcal{V}(t,0) = \mathcal{M}(t) e^{t\mathcal{G}_\mathrm{eff}} \mathcal{M}(0)^{-1}.
 ```
 
-The package currently implements the van Vleck expansion, a high-frequency approximation that separates slow effective dynamics from fast micromotion [Eckardt2015](@cite).
+The package implements the van Vleck high-frequency expansion [Eckardt2015](@cite), a
+completely positive [`GKSLNormalForm`](@ref) gauge for open systems, post-hoc positive
+completion, and a Floquet–Kraus one-period map expansion.
 
 ## Get Started
 
@@ -88,9 +90,22 @@ See the [Manual](manual/system.md) for the conceptual interface and API document
 or a SecondQuantizedAlgebra `Lindbladian` or `SuperOperator`. Its result exposes [`effective_generator`](@ref) and [`micromotion`](@ref) without
 materializing a Floquet-Sambe matrix.
 
+### GKSL normal form
+
+[`GKSLNormalForm`](@ref) chooses a static similarity inside the Floquet recurrence so that
+every truncation of the effective Liouvillian is of GKSL form while keeping the van Vleck
+spectrum and exact micromotion. It supports exact rational and symbolic parameters with linear
+sign-cone assumptions. See [GKSL normal form](@ref gksl-normal-form-manual).
+
 ### CP-preserving open-system completion
 
 A finite-order Floquet-Lindblad expansion can leave the GKSL cone even when the microscopic
 dynamics is completely positive. [`positive_completion`](@ref) constructs a finite positive
 continuation while preserving the retained effective coefficients and micromotion. See
 [Positive completion](@ref positive-completion-manual) for the Gram and spectral/HCM workflows.
+
+### Floquet–Kraus period map
+
+When a driven open system admits no time-independent GKSL logarithm, [`period_map`](@ref)
+expands the one-period evolution directly as a completely positive map in continuous Kraus
+form. See [Period map](@ref period-map-manual).

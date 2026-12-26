@@ -4,6 +4,7 @@ pages = [
     "System" => "manual/system.md",
     "Floquet expansion" => "manual/floquet_expansion.md",
     "Expansion algorithms" => "manual/expansion_algorithms.md",
+    "GKSL normal form" => "manual/gksl_normal_form.md",
     "Positive completion" => "manual/completion.md",
     "Period map" => "manual/period_map.md",
   ],
@@ -18,6 +19,7 @@ pages = [
   "Literature" => "literature.md",
   "Examples" => [
     "CP-completion" => "examples/cp_completion.md",
+    "GKSL normal form" => "examples/gksl_normal_form.md",
     "Floquet mean-field comparison" => "examples/floquet_meanfield_comparison.md",
   ],
 ]
