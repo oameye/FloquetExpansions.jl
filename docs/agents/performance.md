@@ -8,7 +8,7 @@ Keep these separate. A number reported without saying which axis it measures is 
 
 - **Precompilation time**: time spent compiling package code into reusable cache artifacts after a package or dependency change. The repository currently has no dedicated precompile workload or precompilation gate.
 - **TTFX**: cold-process latency to the first relevant call: package loading plus JIT work not already cached. The repository currently has no TTFX gate.
-- **Runtime**: steady-state execution cost after compilation. `benchmark/` and `Benchmarks.yaml` are the repository's current automated performance-regression surface.
+- **Runtime**: steady-state execution cost after compilation. `benchmark/` and `Performance.yml` are the repository's current automated performance-regression surface.
 
 Do not use a runtime benchmark as evidence about TTFX, or a successful precompile as evidence about steady-state runtime.
 
@@ -28,7 +28,7 @@ Do not use a runtime benchmark as evidence about TTFX, or a successful precompil
 
 ## Measuring
 
-`make bench` runs the benchmark suite. `.github/workflows/Benchmarks.yaml` records benchmark history, comments when a result exceeds 130% of baseline, and fails when a result exceeds 170%.
+`make bench` runs the benchmark suite (`benchmark/benchmarks.jl` via `benchmark/runbenchmarks.jl`). `.github/workflows/Performance.yml` runs same-runner A/B comparisons between the pull-request head and `main` using `AirspeedVelocity.jl` on `benchmark/benchmarks.jl`.
 
 **Give every benchmark a key of depth three**, `suite[group][workload][case]`. Fold any further variant, such as the algorithm and the order, into the case name, as in `"Bloch-Feshbach order 5"`.
 

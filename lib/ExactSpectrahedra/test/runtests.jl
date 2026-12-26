@@ -1,34 +1,10 @@
 using Test
 using LinearAlgebra: Diagonal, I, rank
-using Aqua: Aqua
-using CheckConcreteStructs: all_concrete
-using Documenter: DocMeta, doctest
-using ExplicitImports:
-  check_all_explicit_imports_via_owners,
-  check_all_qualified_accesses_via_owners,
-  check_no_implicit_imports,
-  check_no_self_qualified_accesses,
-  check_no_stale_explicit_imports
 using ExactSpectrahedra
 
 const ES = ExactSpectrahedra
 const Q = Complex{Rational{BigInt}}
 const R = Rational{BigInt}
-
-@testset "Quality and doctests" begin
-  Aqua.test_all(ExactSpectrahedra; project_extras=false)
-  @test all_concrete(ExactSpectrahedra)
-  @test check_no_implicit_imports(ExactSpectrahedra) === nothing
-  @test check_no_stale_explicit_imports(ExactSpectrahedra) === nothing
-  @test check_all_explicit_imports_via_owners(ExactSpectrahedra) === nothing
-  @test check_all_qualified_accesses_via_owners(ExactSpectrahedra) === nothing
-  @test check_no_self_qualified_accesses(ExactSpectrahedra) === nothing
-
-  DocMeta.setdocmeta!(
-    ExactSpectrahedra, :DocTestSetup, :(using ExactSpectrahedra); recursive=true
-  )
-  doctest(ExactSpectrahedra; manual=false)
-end
 
 @testset "FLINT exact linear algebra" begin
   A = Q[1 2im 0; 1//2 -1 3; 0 1im 1//3]

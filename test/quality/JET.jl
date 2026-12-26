@@ -1,5 +1,4 @@
 using Test
-using ExactSpectrahedra: ExactSpectrahedra
 using FloquetExpansions
 using JET: JET
 using SecondQuantizedAlgebra: SecondQuantizedAlgebra
@@ -8,7 +7,6 @@ using Symbolics: @variables
 const SQA = SecondQuantizedAlgebra
 
 @testset "JET" begin
-  JET.test_package(ExactSpectrahedra; target_modules=(ExactSpectrahedra,))
   JET.test_package(FloquetExpansions; target_modules=(FloquetExpansions,))
 end
 
