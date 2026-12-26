@@ -136,19 +136,27 @@ end
     5 * E(3, 3) +
     cos(ω_nf * t_nf) * (E(1, 3) + E(3, 1) + E(2, 3) + E(3, 2)) +
     cos(2 * ω_nf * t_nf) * (E(1, 3) + E(3, 1))
-  vv_nd = floquet_expansion(H_nondiag, ω_nf, t_nf, VanVleck(), 4)
-  bd_nd_hd = floquet_expansion(H_nondiag, ω_nf, t_nf, HoriDeprit(BlockDiagonal(P)), 4)
-  bd_nd_bf = floquet_expansion(H_nondiag, ω_nf, t_nf, BlochFeshbach(BlockDiagonal(P)), 4)
-
-  @test iszero(SQA.simplify(effective_generator(bd_nd_hd) - effective_generator(bd_nd_bf)))
-  @test iszero(
-    SQA.simplify(effective_generator(bd_nd_hd) - adjoint(effective_generator(bd_nd_hd)))
+  vv_nondiag = floquet_expansion(H_nondiag, ω_nf, t_nf, VanVleck(), 4)
+  bd_nondiag_hd = floquet_expansion(H_nondiag, ω_nf, t_nf, HoriDeprit(BlockDiagonal(P)), 4)
+  bd_nondiag_bf = floquet_expansion(
+    H_nondiag, ω_nf, t_nf, BlochFeshbach(BlockDiagonal(P)), 4
   )
-  @test iszero(SQA.simplify(P * effective_generator(bd_nd_hd) * Q))
-  @test iszero(SQA.simplify(Q * effective_generator(bd_nd_hd) * P))
-  ev_vv_nd = sort(real.(eigvals(tomatrix(effective_generator(vv_nd), 3, subs))))
-  ev_bd_nd = sort(real.(eigvals(tomatrix(effective_generator(bd_nd_hd), 3, subs))))
-  @test norm(ev_vv_nd - ev_bd_nd) < 1e-3
+
+  @test iszero(
+    SQA.simplify(effective_generator(bd_nondiag_hd) - effective_generator(bd_nondiag_bf))
+  )
+  @test iszero(
+    SQA.simplify(
+      effective_generator(bd_nondiag_hd) - adjoint(effective_generator(bd_nondiag_hd))
+    ),
+  )
+  @test iszero(SQA.simplify(P * effective_generator(bd_nondiag_hd) * Q))
+  @test iszero(SQA.simplify(Q * effective_generator(bd_nondiag_hd) * P))
+  ev_vv_nondiag = sort(real.(eigvals(tomatrix(effective_generator(vv_nondiag), 3, subs))))
+  ev_bd_nondiag = sort(
+    real.(eigvals(tomatrix(effective_generator(bd_nondiag_hd), 3, subs)))
+  )
+  @test norm(ev_vv_nondiag - ev_bd_nondiag) < 1e-3
 
   fock = FockSpace(:blk_hyb_b)
   pauli = PauliSpace(:blk_hyb_q)
