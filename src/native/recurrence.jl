@@ -6,6 +6,7 @@ struct NativeRecurrence{X,O,T}
   H::Vector{O}
   kick::Vector{Harmonics{X}}
   channels::Vector{GradedChannel{T}}
+  methods::Vector{Symbol}
 end
 
 function harmonic_combine(A::Harmonics{X}, B::Harmonics{X}, α::Number, β::Number) where {X}
@@ -14,7 +15,12 @@ function harmonic_combine(A::Harmonics{X}, B::Harmonics{X}, α::Number, β::Numb
     C[k] = α * value
   end
   for (k, value) in B
-    C[k] = haskey(C, k) ? C[k] + β * value : β * value
+    scaled = β * value
+    if haskey(C, k)
+      C[k] = C[k] + scaled
+    else
+      C[k] = scaled
+    end
   end
   return C
 end
@@ -23,7 +29,12 @@ function harmonic_product(A::Harmonics{X}, B::Harmonics{X}) where {X}
   C = Harmonics{X}()
   for (ka, a) in A, (kb, b) in B
     k = ka + kb
-    C[k] = haskey(C, k) ? C[k] + a * b : a * b
+    prod = a * b
+    if haskey(C, k)
+      C[k] = C[k] + prod
+    else
+      C[k] = prod
+    end
   end
   return C
 end
@@ -73,6 +84,8 @@ function kick_mul(A::Vector{Harmonics{X}}, B::Vector{Harmonics{X}}, N::Int) wher
     for j in 0:n
       j + 1 <= length(A) || continue
       n - j + 1 <= length(B) || continue
+      isempty(A[j + 1]) && continue
+      isempty(B[n - j + 1]) && continue
       product = harmonic_product(A[j + 1], B[n - j + 1])
       coefficient = harmonic_combine(coefficient, product, 1, 1)
     end
@@ -109,6 +122,7 @@ end
 function static_exp(S::Vector{X}, identity::X, N::Int, sign::Int) where {X}
   A = kick_zero(X, N)
   for n in 1:min(N, length(S))
+    iszero(S[n]) && continue
     A[n + 1] = Harmonics{X}(0 => sign * S[n])
   end
   return kick_exp(A, identity, N)
@@ -215,6 +229,9 @@ function accept_native_step!(channels, indices, step, order)
   return channels
 end
 
+representation_dimension(rep::AlgebraicLiouvilleRepresentation, ::Int) = length(rep.frame)
+representation_dimension(::NativeRepresentation, fallback::Int) = fallback
+
 function native_recurrence(
   algorithm::Union{BlochFeshbach,HoriDeprit},
   representation::NativeRepresentation,
@@ -231,26 +248,40 @@ struct VanVleckSlot end
 static_slot!(::VanVleckSlot, ::Int, Vhat) = (Vhat, zero(Vhat))
 check_slot(::VanVleckSlot, average, E) = true
 
-struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
+mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
   representation::P
   families::F
   L0::X
   H::Vector{O}
   channels::Vector{GradedChannel{T}}
-  dimension::Int
+  base_dimension::Int
+  methods::Vector{Symbol}
 end
 
 function static_slot!(slot::GKSLSlot, order::Int, Vhat)
-  (; representation, channels, dimension) = slot
-  known = known_gram(channels, order, dimension)
-  indices, active = active_channels(channels, order, dimension)
-  rates = active_weights(channels, indices)
-  step = native_static_step(
-    representation, slot.families, slot.L0, Vhat, known, active, rates
-  )
+  representation = slot.representation
+  if representation isa AlgebraicLiouvilleRepresentation
+    ensure_superoperator!(representation, Vhat)
+  end
+  dimension = representation_dimension(representation, slot.base_dimension)
+  known = known_gram(slot.channels, order, dimension)
+  indices, active = active_channels(slot.channels, order, dimension)
+  rates = active_weights(slot.channels, indices)
+  step = try
+    native_order_step(
+      representation, slot.families, slot.L0, Vhat, known, active, rates, order
+    )
+  catch error
+    if error isa NativePositivityError && error.failed_order == 0
+      throw(NativePositivityError(error.message, error.certificate, order))
+    end
+    rethrow()
+  end
+  final_dim = representation_dimension(representation, slot.base_dimension)
+  push!(slot.methods, step.method)
   push!(slot.H, step.H)
-  accept_native_step!(channels, indices, step, order)
-  check_native_coefficient(representation, step.E, channels, order, dimension)
+  accept_native_step!(slot.channels, indices, step, order)
+  check_native_coefficient(representation, step.E, slot.channels, order, final_dim)
   return step.E, step.S
 end
 
@@ -282,13 +313,21 @@ function floquet_recurrence(
     offset = intrinsic_offset(bf_truncated_kick(Y, order), S, order, identity, zero_element)
     base = -offset
     trial = harmonic_with_static(Y[order + 1], base)
-    Vhat = harmonic_average(bf_static_residual(L, Y, E, order, trial), zero_element)
+    res = bf_static_residual(L, Y, E, order, trial)
+    Vhat = harmonic_average(res, zero_element)
     En, Sn = static_slot!(slot, order, Vhat)
     push!(S, Sn)
     push!(E, En)
     Y[order + 1] = harmonic_with_static(Y[order + 1], base + Sn)
     if order < N
-      push!(Y, harmonic_integral(bf_static_residual(L, Y, E, order, Y[order + 1])))
+      if !iszero(Sn)
+        for (k, Lk) in L
+          k == 0 && continue
+          term = Lk * Sn
+          res[k] = haskey(res, k) ? res[k] + term : term
+        end
+      end
+      push!(Y, harmonic_integral(res))
     end
   end
   return E, S, Y
@@ -314,7 +353,17 @@ function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot
     push!(E, En)
     if !iszero(Sn)
       G[order + 1] = harmonic_with_static(G[order + 1], base + Sn)
-      W = hd_generator_series(L, G, order)[order + 1]
+      for (k, Lk) in L
+        delta = native_commutator(Lk, Sn)
+        W[k] = haskey(W, k) ? W[k] + delta : delta
+      end
+      if length(G) >= 2
+        dG1 = harmonic_derivative(G[2])
+        for (k, dk) in dG1
+          delta = (1 // 2) * native_commutator(Sn, dk)
+          W[k] = haskey(W, k) ? W[k] + delta : delta
+        end
+      end
     end
     check_slot(slot, harmonic_average(W, zero_element), En)
     order < N && push!(G, harmonic_integral(W))
@@ -333,15 +382,16 @@ function native_recurrence(
   N >= 0 || throw(ArgumentError("retained order must be nonnegative"))
   haskey(L, 0) || throw(ArgumentError("the averaged generator harmonic L_0 is required"))
   L0 = L[0]
-  dimension = size(leading, 1)
+  dimension = representation_dimension(representation, size(leading, 1))
   channels = initial_native_channels(leading, weights)
   check_native_coefficient(representation, L0, channels, 0, dimension)
   check_gksl_form(representation, L0)
 
   H = [native_hamiltonian(representation, L0)]
-  N == 0 && return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels)
+  N == 0 &&
+    return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels, Symbol[])
   families = native_gauge_families(representation, L0)
-  slot = GKSLSlot(representation, families, L0, H, channels, dimension)
+  slot = GKSLSlot(representation, families, L0, H, channels, dimension, Symbol[])
   E, S, kick = floquet_recurrence(algorithm, L, N, slot)
-  return NativeRecurrence(E, S, H, kick, channels)
+  return NativeRecurrence(E, S, H, kick, channels, slot.methods)
 end

@@ -23,10 +23,43 @@ function native_micromotion_harmonics(data::NativeExpansionData, ::HoriDeprit, N
   return [data.recurrence.kick[n + 1] for n in 1:N]
 end
 
+function widen_superoperator(
+  alg::OperatorAlgebra{T2,R2}, S::AlgebraSuperoperator
+) where {T2,R2}
+  terms = Dict{Tuple{Monomial,Monomial},T2}(k => T2(v) for (k, v) in S.terms)
+  return AlgebraSuperoperator{T2,R2}(alg, terms)
+end
+
+function widen_superoperator_bigint(
+  S::AlgebraSuperoperator{Complex{Rational{Int128}},Rational{Int128}}
+)
+  T2 = Complex{Rational{BigInt}}
+  R2 = Rational{BigInt}
+  sites2 = AlgebraSite{R2}[
+    AlgebraSite{R2}(s.kind, s.levels, R2[R2(h) for h in s.hilbert]) for s in S.algebra.sites
+  ]
+  return widen_superoperator(OperatorAlgebra{T2}(sites2), S)
+end
+
 function native_micromotion_harmonics(data::NativeExpansionData, ::BlochFeshbach, N::Int)
   L0 = data.recurrence.E[1]
-  generator = kick_log(data.recurrence.kick, one(L0), N)
-  return [generator[n + 1] for n in 1:N]
+  try
+    generator = kick_log(data.recurrence.kick, one(L0), N)
+    return [generator[n + 1] for n in 1:N]
+  catch error
+    (
+      error isa Union{OverflowError,InexactError} &&
+      L0 isa AlgebraSuperoperator{Complex{Rational{Int128}},Rational{Int128}}
+    ) || rethrow()
+    L0_big = widen_superoperator_bigint(L0)
+    alg_big = L0_big.algebra
+    kick_big = [
+      Harmonics{typeof(L0_big)}(k => widen_superoperator(alg_big, X) for (k, X) in h) for
+      h in data.recurrence.kick
+    ]
+    generator = kick_log(kick_big, one(L0_big), N)
+    return [generator[n + 1] for n in 1:N]
+  end
 end
 
 function native_channel_operator(
@@ -73,11 +106,7 @@ end
 function native_basis(
   data::NativeExpansionData, support::Vector{Int}, lift::CoefficientLift
 )
-  operators = [
-    lift_operator(
-      lift, algebra_operator(data.lowering.algebra, [(data.representation.frame[k], 1)])
-    ) for k in support
-  ]
+  operators = [lift_monomial!(lift, data.representation.frame[k]) for k in support]
   return SQA.JumpBasis(operators)
 end
 
@@ -89,13 +118,14 @@ end
 
 function native_finite_kossakowski(data::NativeExpansionData{T}, N::Int) where {T}
   n = length(data.representation.frame)
-  graded = Dict{Int,Matrix{T}}()
+  W = T === Complex{Rational{Int128}} ? Complex{Rational{BigInt}} : T
+  graded = Dict{Int,Matrix{W}}()
   for channel in data.recurrence.channels
     channel.onset <= N || continue
     amplitudes = retained_amplitudes(channel, N)
     for (k, l) in amplitudes, (q, r) in amplitudes
-      C = get!(() -> exact_zeros(T, n, n), graded, channel.onset + k + q)
-      add_outer!(C, channel.weight, l, r)
+      C = get!(() -> exact_zeros(W, n, n), graded, channel.onset + k + q)
+      add_outer!(C, W(channel.weight), l, r)
     end
   end
   return graded
@@ -151,30 +181,28 @@ function retained_native_kossakowski(
   ]
 end
 
-function native_finite_superoperators(
-  data::NativeExpansionData{T,R}, graded, N::Int
-) where {T,R}
-  representation = data.representation
-  zero_frame = exact_zeros(T, length(representation.frame), length(representation.frame))
-  zero_hamiltonian = AlgebraOperator{T,R}(representation.algebra, Dict{Monomial,T}())
-  return Dict(
-    order => native_gksl(
-      representation,
-      order <= N ? data.recurrence.H[order + 1] : zero_hamiltonian,
-      get(graded, order, zero_frame),
-    ) for order in union(0:N, keys(graded))
-  )
-end
-
 function native_finite_generator(
   data::NativeExpansionData, lift::CoefficientLift, graded, wd::Symbolics.Num, N::Int
 )
+  representation = data.representation
   terms = SQA.SuperOperator[]
-  for (order, G) in native_finite_superoperators(data, graded, N)
+  for order in 0:N
+    H = data.recurrence.H[order + 1]
+    iszero(H) && continue
     scale = convert(SQA.CNum, inverse_drive_power(wd, order))
-    lift_superoperator!(terms, lift, G, scale)
+    lift_superoperator!(terms, lift, frame_hamiltonian_direction(representation, H), scale)
   end
-  return SQA.expand_completeness(sum(terms))
+  n = length(representation.frame)
+  for (order, C) in graded
+    scale = convert(SQA.CNum, inverse_drive_power(wd, order))
+    for ν in 1:n, μ in 1:n
+      c = C[μ, ν]
+      iszero(c) && continue
+      c_scale = lift_coefficient(lift.coefficient, c) * scale
+      lift_superoperator!(terms, lift, frame_dissipator_unit(representation, μ, ν), c_scale)
+    end
+  end
+  return isempty(terms) ? zero(SQA.SuperOperator) : SQA.expand_completeness(sum(terms))
 end
 
 function floquet_expansion_impl(

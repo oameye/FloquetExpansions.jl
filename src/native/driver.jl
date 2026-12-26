@@ -18,18 +18,6 @@ function native_leading_channels(
   return Matrix{T}(columns), T.(weights)
 end
 
-function native_input_degree(lowering::SQALowering, L::Dict)
-  degree = 0
-  for (_, X) in L, ((left, right), _) in X.terms
-    degree = max(
-      degree,
-      monomial_degree(lowering.algebra, left),
-      monomial_degree(lowering.algebra, right),
-    )
-  end
-  return degree
-end
-
 function native_expansion_data(
   ::Type{T},
   algorithm::Union{BlochFeshbach,HoriDeprit},
@@ -51,21 +39,13 @@ function native_expansion_data(
 )
   L = lower_generator(lowering, generator)
   haskey(L, 0) || (L[0] = lower_liouvillian(lowering, zero(SQA.SuperOperator)))
-  input_degree = native_input_degree(lowering, L)
-  bound = (N + 1) * (input_degree + gauge_degree)
-  for degree in (input_degree + N):2:bound
-    representation = AlgebraicLiouvilleRepresentation(
-      lowering.algebra, degree, gauge_degree
-    )
-    leading, weights = native_leading_channels(representation, L[0])
-    try
-      recurrence = native_recurrence(algorithm, representation, L, leading, weights, N)
-      return NativeExpansionData(lowering, representation, recurrence)
-    catch error
-      error isa NativeFrameError || rethrow()
-    end
+  representation = AlgebraicLiouvilleRepresentation(lowering.algebra, gauge_degree)
+  for (_, X) in L
+    ensure_superoperator!(representation, X)
   end
-  return throw(ArgumentError("the native operator frame did not close below degree $bound"))
+  leading, weights = native_leading_channels(representation, L[0])
+  recurrence = native_recurrence(algorithm, representation, L, leading, weights, N)
+  return NativeExpansionData(lowering, representation, recurrence)
 end
 
 function native_expansion_data(

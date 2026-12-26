@@ -127,3 +127,216 @@ end
   @test P == copied
   @test newborn * Diagonal(Q.(weights)) * newborn' == P
 end
+
+@testset "FLINT complex nullspace, particular solve, and Stern-Brocot rounding" begin
+  # Complex matrix where realified nullspace columns are interleaved / imag-dominant
+  M = Q[1im 2 0; -2 4im 0; 0 0 1]
+  ker = FE.exact_nullspace(M)
+  @test length(ker) == 1
+  @test all(iszero, M * ker[1])
+
+  ok, xp = FE.exact_particular_solve(R[1 2 3; 2 4 6], R[4, 8])
+  @test ok
+  @test R[1 2 3; 2 4 6] * xp == R[4, 8]
+  ok_bad, _ = FE.exact_particular_solve(R[1 2; 2 4], R[1, 3])
+  @test !ok_bad
+
+  @test FE.simplest_rational(R(1, 3), R(2, 3)) == R(1, 2)
+  @test FE.simplest_rational(R(10, 31), R(11, 31)) == R(1, 3)
+  @test FE.simplest_rational(R(-1, 4), R(1, 4)) == R(0, 1)
+end
+
+@testset "PSD-complete solver: Gershgorin lift, rotated kernel, Farkas cert, and cover mode" begin
+  # Off-diagonal residual lifted by identity direction (impossible for row cancellation)
+  P0 = Q[0 1; 1 0]
+  F_id = Q[1 0; 0 1]
+  B0 = zeros(Q, 2, 0)
+  sol = FE.native_exact_static_solve(
+    P0, zeros(Q, 2, 2), B0, R[], [F_id], I, Matrix{R}(I, 1, 1)
+  )
+  @test FE.exact_is_psd(sol.dark_residual, R)
+  @test sol.coordinates[1] >= 1
+
+  # Rotated common-kernel facial reduction: F vanishes on v = [1, -1]
+  v = Q[1, -1]
+  F_rot = Q[1 1; 1 1]
+  P_infeas = Q[-1 0; 0 -1]
+  err = try
+    FE.native_exact_static_solve(
+      P_infeas, zeros(Q, 2, 2), B0, R[], [F_rot], I, Matrix{R}(I, 1, 1)
+    )
+    nothing
+  catch e
+    e
+  end
+  @test err isa FE.NativePositivityError
+  @test err.certificate isa FE.FarkasCertificate
+  @test FE.exact_is_psd(err.certificate.witness, R)
+  @test real(FE.exact_trace_product(err.certificate.witness, P_infeas)) < 0
+  @test iszero(FE.exact_trace_product(err.certificate.witness, F_rot))
+
+  # Pure SDP infeasibility certified by exact Farkas witness (tr(W P0) < 0, tr(W Fk) == 0)
+  P_sdp_bad = Q[-1 0; 0 -1]
+  F_traceless = Q[1 0; 0 -1]
+  err2 = try
+    FE.native_exact_static_solve(
+      P_sdp_bad, zeros(Q, 2, 2), B0, R[], [F_traceless], I, Matrix{R}(I, 1, 1)
+    )
+    nothing
+  catch e
+    e
+  end
+  @test err2 isa FE.NativePositivityError
+  @test err2.certificate isa FE.FarkasCertificate
+  @test FE.exact_is_psd(err2.certificate.witness, R)
+  @test real(FE.exact_trace_product(err2.certificate.witness, P_sdp_bad)) < 0
+  @test iszero(FE.exact_trace_product(err2.certificate.witness, F_traceless))
+
+  # Cover mode finds a strictly positive-definite interior point of the spectrahedron
+  sol_cov = FE.native_exact_static_solve(
+    Q[1 0; 0 0],
+    zeros(Q, 2, 2),
+    B0,
+    R[],
+    [Q[0 0; 0 1]],
+    I,
+    Matrix{R}(I, 1, 1),
+    :cover,
+    Q[0 0; 0 1],
+  )
+  @test FE.exact_is_positive_definite(sol_cov.dark_residual, R)
+end
+
+@testset "Dynamic frame adjoint-involution closure and U(1) charge inference" begin
+  alg = FE.OperatorAlgebra{Q}([FE.boson_site(R), FE.boson_site(R)])
+  rep = FE.AlgebraicLiouvilleRepresentation(alg, 2)
+  a1 = FE.algebra_operator(alg, [([0, 1, 0, 0], one(Q))])
+  a2 = FE.algebra_operator(alg, [([0, 0, 0, 1], one(Q))])
+  n1 = a1' * a1
+  n2 = a2' * a2
+  L0 =
+    -im * (FE.left_action(n1 + n2) - FE.right_action(n1 + n2)) + FE.sandwich(a1, a1') -
+    (1 // 2) * FE.left_action(n1) - (1 // 2) * FE.right_action(n1)
+  C0 = FE.native_kossakowski(rep, L0)
+  @test FE.exact_is_psd(C0, R)
+  H0 = FE.native_hamiltonian(rep, L0)
+  @test FE.native_gksl(rep, H0, C0) == L0
+end
+
+@testset "Exact tangent lift with non-unit-norm and non-orthogonal active channels" begin
+  active = Q[1 1; -2 0; 0 1; 0 0]
+  weights = R[3 // 5, 7 // 4]
+  W = Diagonal(Q.(weights))
+  Y_ref = Q[1//2 1//3; -1//4 im//2; 2//5 -1//7; 3//11 -2//9]
+  target = FE.hermitian_part(active * W * Matrix(Y_ref') + Y_ref * W * Matrix(active'))
+  dark = FE.exact_dark_map(active, I)
+  Y = FE.exact_tangent_lift(active, weights, dark, target, I)
+  @test active * W * Matrix(Y') + Y * W * Matrix(active') == target
+  G = Matrix(active') * active
+  A = dark.left_inverse * Y
+  WGAW = W * G * A * W
+  @test WGAW == Matrix(WGAW')
+end
+
+@testset "Rank-deficient active channels, singular gauge metric, and PHASE_SITE deg-3" begin
+  active_rd = Q[1 2; 0 0; 1 2; 0 0]
+  weights_rd = R[1 // 2, 3 // 4]
+  W_rd = Diagonal(Q.(weights_rd))
+  Y_ref = Q[1//3 1//5; 1//2 -1//7; -1//4 2//9; im//2 1//3]
+  target_rd = FE.hermitian_part(
+    active_rd * W_rd * Matrix(Y_ref') + Y_ref * W_rd * Matrix(active_rd')
+  )
+  dark_rd = FE.exact_dark_map(active_rd, I)
+  @test length(dark_rd.pivot_cols) == 1
+  Y_rd = FE.exact_tangent_lift(active_rd, weights_rd, dark_rd, target_rd, I)
+  @test active_rd * W_rd * Matrix(Y_rd') + Y_rd * W_rd * Matrix(active_rd') == target_rd
+
+  P_dup = Q[1 0; 0 0]
+  F_dup = [Q[0 0; 0 1], Q[0 0; 0 1]]
+  Γ_sing = R[1 1; 1 1]
+  sol_dup = FE.native_exact_static_solve(
+    P_dup, zeros(Q, 2, 2), zeros(Q, 2, 0), R[], F_dup, I, Γ_sing
+  )
+  @test FE.exact_is_psd(sol_dup.dark_residual, R)
+
+  alg_ph = FE.OperatorAlgebra{Q}([FE.phase_site(R)])
+  rep_ph = FE.AlgebraicLiouvilleRepresentation(alg_ph, 3)
+  FE.seed_degree_frame!(rep_ph, 3)
+  selected_ph = trues(length(rep_ph.frame))
+  gens_ph = FE.hermitian_generators(rep_ph, selected_ph)
+  @test length(gens_ph) == length(rep_ph.frame)
+  @test length(unique(g.terms for g in gens_ph)) == length(gens_ph)
+end
+
+@testset "Borwein-Wolkowicz exposing face, rounding, face snapping, and pencil compression" begin
+  # Feasible spectrahedron strictly on a boundary face (no strictly PD point, no common kernel)
+  P_bw = Q[1 0 0; 0 -1 0; 0 0 -1]
+  F_bw = [Q[1 0 0; 0 -1 0; 0 0 0], Q[0 1 0; 1 0 0; 0 0 0], Q[0 0 0; 0 0 0; 0 0 1]]
+  u_bw, cert_bw = FE.exact_numeric_psd_search(P_bw, F_bw, R, :minimal)
+  @test isnothing(cert_bw)
+  @test !isnothing(u_bw)
+  @test u_bw[1] == -1 && u_bw[2] == 0 && u_bw[3] >= 1
+  @test FE.exact_is_psd(FE.exact_eval_pencil(P_bw, F_bw, u_bw), R)
+
+  # Boundary exposing face whose reduced subproblem is infeasible -> lifted Farkas certificate
+  P_bwi = Q[1 0 0 0; 0 -1 0 0; 0 0 -1 0; 0 0 0 -1]
+  F_bwi = [
+    Q[1 0 0 0; 0 -1 0 0; 0 0 0 0; 0 0 0 0],
+    Q[0 1 0 0; 1 0 0 0; 0 0 0 0; 0 0 0 0],
+    Q[0 0 0 0; 0 0 0 0; 0 0 1 0; 0 0 0 -1],
+  ]
+  u_bwi, cert_bwi = FE.exact_numeric_psd_search(P_bwi, F_bwi, R, :minimal)
+  @test isnothing(u_bwi)
+  @test cert_bwi isa FE.FarkasCertificate
+  @test FE.exact_is_psd(cert_bwi.witness, R)
+  @test real(FE.exact_trace_product(cert_bwi.witness, P_bwi)) < 0
+  @test all(Fk -> iszero(FE.exact_trace_product(cert_bwi.witness, Fk)), F_bwi)
+
+  # Rounding and coordinate polishing on a 2D strictly PD interior point
+  P_pol = Q[-1 0; 0 -1]
+  F_pol = [Q[1 0; 0 0], Q[0 0; 0 1]]
+  u_pol = copy(R[137 // 100, 241 // 100])
+  FE.exact_coordinate_polish!(u_pol, P_pol, F_pol, true)
+  @test FE.exact_is_positive_definite(FE.exact_eval_pencil(P_pol, F_pol, u_pol), R)
+
+  # Multi-dimensional near-kernel face snapping
+  P_snap = Q[1//10^6 0 0; 0 1//10^6 0; 0 0 2]
+  F_snap = [Q[1 0 0; 0 0 0; 0 0 0], Q[0 0 0; 0 1 0; 0 0 0]]
+  u_snap = FE.exact_snap_minimal_face(P_snap, F_snap, R[0, 0], R)
+  @test u_snap == R[-1 // 10 ^ 6, -1 // 10 ^ 6]
+
+  # Pencil compression with >2 linearly dependent directions
+  F_dep = [Q[1 0; 0 0], Q[0 0; 0 1], Q[1 0; 0 1]]
+  Z_act = Matrix{R}(I, 3, 3)
+  Z_zero = zeros(R, 3, 0)
+  F_ind, Z_ind, Z_z = FE.exact_compress_pencil(Q[0 1; 1 0], F_dep, Z_act, Z_zero, R)
+  @test length(F_ind) == 2
+  @test size(Z_ind) == (3, 2)
+  @test size(Z_z) == (3, 1)
+
+  # Disconnected Hermitian Lyapunov + indefinite off-diagonal LDL + non-Hermitian rejection
+  L_disc = Q[2 1 0; 1 3 0; 0 0 4]
+  U_disc = Q[1 1//2 1im; 1//2 2 -1; -1im -1 3]
+  X_disc = FE.exact_hermitian_lyapunov(L_disc, U_disc, R)
+  @test L_disc * X_disc + X_disc * Matrix(L_disc') == U_disc
+  st_nh, _, _, _ = FE.exact_ldl_or_witness(Q[1 1; 0 1], R)
+  @test st_nh === :non_hermitian
+  st_off, _, _, w_off = FE.exact_ldl_or_witness(Q[0 1im 0; -1im 0 0; 0 0 1], R)
+  @test st_off === :indefinite &&
+    real(FE.exact_quad_form(w_off, Q[0 1im 0; -1im 0 0; 0 0 1])) < 0
+end
+
+@testset "Subframe embedding helpers and Int128-to-BigInt superoperator widening" begin
+  @test FE.embed_subvector(Q[3], [2], 3) == Q[0, 3, 0]
+  @test FE.embed_submatrix(reshape(Q[2], 1, 1), [2], 3)[2, 2] == 2
+  @test FE.embed_subcolumns(reshape(Q[5], 1, 1), [2], 3)[2, 1] == 5
+
+  R128 = Rational{Int128}
+  Q128 = Complex{R128}
+  alg128 = FE.OperatorAlgebra{Q128}([FE.boson_site(R128)])
+  a128 = FE.algebra_operator(alg128, [([0, 1], one(Q128))])
+  S128 = FE.sandwich(a128, a128')
+  Sbig = FE.widen_superoperator_bigint(S128)
+  @test Sbig isa FE.AlgebraSuperoperator{Q,R}
+  @test length(Sbig.terms) == length(S128.terms)
+end

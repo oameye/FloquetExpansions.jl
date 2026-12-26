@@ -9,6 +9,7 @@ struct NativeStaticStep{X,O,S}
   S::X
   H::O
   solution::S
+  method::Symbol
 end
 
 native_commutator(A, B) = A * B - B * A
@@ -21,13 +22,21 @@ end
 
 native_gauge_metric(::NativeRepresentation, _) = zeros(Float64, 0, 0)
 
-function native_gauge_family(representation::NativeRepresentation, directions, L0)
-  images = [
-    native_kossakowski(representation, native_commutator(L0, G)) for G in directions
-  ]
-  return NativeGaugeFamily(
-    directions, images, native_gauge_metric(representation, directions)
-  )
+function native_gauge_family(
+  representation::NativeRepresentation, directions::AbstractVector{D}, L0
+) where {D}
+  kept = D[]
+  seen = Set{D}()
+  images = Matrix{eltype(native_kossakowski(representation, L0))}[]
+  for G in directions
+    G in seen && continue
+    push!(seen, G)
+    comm = native_commutator(L0, G)
+    iszero(comm) && continue
+    push!(kept, G)
+    push!(images, native_kossakowski(representation, comm))
+  end
+  return NativeGaugeFamily(kept, images, native_gauge_metric(representation, kept))
 end
 
 function native_static_step(
@@ -38,6 +47,8 @@ function native_static_step(
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
+  mode::Symbol=:minimal,
+  cover_target=nothing,
 )
   directions = family.directions
   solution = native_slot_solve(
@@ -47,11 +58,14 @@ function native_static_step(
     active,
     weights,
     family,
+    mode,
+    cover_target,
   )
 
   S = zero(L0)
   for (coordinate, G) in zip(solution.coordinates, directions)
-    S += coordinate * G
+    iszero(coordinate) && continue
+    S = add_scaled(S, coordinate, G)
   end
   E = residual + native_commutator(L0, S)
 
@@ -64,8 +78,10 @@ function native_static_step(
   native_matches(representation, E, native_gksl(representation, H, coefficient)) || throw(
     ArgumentError("native static step failed its Hamiltonian/Kossakowski reconstruction")
   )
-  return NativeStaticStep(E, S, H, solution)
+  return NativeStaticStep(E, S, H, solution, :primal_polynomial)
 end
+
+add_scaled(S, coordinate, G) = S + coordinate * G
 
 function native_static_step(
   representation::NativeRepresentation,
@@ -75,17 +91,36 @@ function native_static_step(
   known::AbstractMatrix{<:Number},
   active::AbstractMatrix{<:Number},
   weights::AbstractVector{<:Number},
+  mode::Symbol=:minimal,
+  cover_target=nothing,
 )
   for family in families[1:(end - 1)]
     try
       return native_static_step(
-        representation, family, L0, residual, known, active, weights
+        representation, family, L0, residual, known, active, weights, mode, cover_target
       )
     catch error
       error isa Union{NativePositivityError,ParameterSignError} || rethrow()
     end
   end
   return native_static_step(
-    representation, families[end], L0, residual, known, active, weights
+    representation, families[end], L0, residual, known, active, weights, mode, cover_target
+  )
+end
+
+function native_order_step(
+  representation::NativeRepresentation,
+  families,
+  L0,
+  residual,
+  known::AbstractMatrix{<:Number},
+  active::AbstractMatrix{<:Number},
+  weights::AbstractVector{<:Number},
+  order::Int,
+  mode::Symbol=:minimal,
+  cover_target=nothing,
+)
+  return native_static_step(
+    representation, families, L0, residual, known, active, weights, mode, cover_target
   )
 end
