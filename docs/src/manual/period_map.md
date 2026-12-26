@@ -2,7 +2,7 @@
 CurrentModule = FloquetExpansions
 ```
 
-# Period map
+# [Period map](@id period-map-manual)
 
 A generator expansion describes the driven dynamics by an effective generator, which exists only
 where the one-period map has a time-independent logarithm. The one-period map can instead be

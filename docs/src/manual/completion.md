@@ -8,7 +8,8 @@ A finite-order high-frequency expansion of a periodic Lindblad generator need no
 GKSL generator, even when the microscopic dynamics is Markovian and completely positive
 [Schnell2021, Ikeda2021, Haddadfarshi2015](@cite). Positive completion supplies a finite completely positive continuation
 without changing the retained Floquet coefficients or micromotion. It only fixes dissipative information beyond
-the retained order. Different completion methods can therefore agree with the same retained
+the retained order. (To instead stay inside the GKSL cone at every truncation by applying a
+static similarity, see [GKSL normal form](@ref gksl-normal-form-manual).) Different completion methods can therefore agree with the same retained
 expansion while differing at higher order.
 
 ```@docs
@@ -27,7 +28,7 @@ Spectral
 
 ## Reading a completed expansion
 
-A completed result remains a [`FloquetExpansion`](@ref) struct. The [`effective_component`](@ref),
+A completed result (from either [`positive_completion`](@ref) or [`GKSLNormalForm`](@ref)) remains a [`FloquetExpansion`](@ref) struct. The [`effective_component`](@ref),
 [`hamiltonian_component`](@ref), and [`micromotion`](@ref) expose retained Floquet data. Whereas, [`effective_generator`](@ref),
 [`hamiltonian`](@ref), [`kossakowski`](@ref), [`channels`](@ref), and
 `Lindbladian(expansion)` expose the finite completed model. The latter is a SecondQuantizedAlgebra

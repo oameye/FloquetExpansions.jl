@@ -119,7 +119,9 @@ The static gauge is searched among maps of GKSL shape,
 ```
 
 with Hermitian ``h`` and ``s`` of either sign, built from frame operators ``F_\mu`` of bounded
-polynomial degree. Families of increasing degree are tried in turn.
+polynomial degree. Families of increasing degree are tried in turn. For finite-level systems
+and quadratic bosonic or phase-space generators, the static homological equation can also be
+solved exactly over the full operator space without a degree cap.
 
 ## Solving the dark equation
 
