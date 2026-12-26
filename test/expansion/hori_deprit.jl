@@ -98,9 +98,10 @@ end
   @test all(vanishes(back[l] - K[l]) for l in keys(K))
 end
 
-@testset "a non-Hermitian Hamiltonian drive is refused at ingest" begin
-  bad = PeriodicGenerator(Dict(1 => a, -1 => a), w)
-  @test_throws ArgumentError floquet_expansion(bad, VanVleck(), 2)
+@testset "non-Hermitian bare drives expand while invalid orders are refused" begin
+  nonherm = PeriodicGenerator(Dict(1 => a, -1 => a), w)
+  ex = floquet_expansion(nonherm, VanVleck(), 2)
+  @test iszero(effective_generator(ex))
   @test_throws ArgumentError floquet_expansion(drive(), VanVleck(), 0)
 end
 

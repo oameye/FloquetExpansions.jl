@@ -131,20 +131,43 @@ end
   @test convergence_mismatch(defect, 3) < 0.1
 end
 
-@testset "Hori–Deprit and Bloch/Feshbach give the same period map" begin
+@testset "Hori–Deprit and Bloch/Feshbach give the same period map across all t0=0 (L, f) gauges" begin
   Φ = period_map(lindbladian(drive, decay), ω, t)
-  hd = floquet_expansion(Φ, HoriDeprit(), 3)
-  bf = floquet_expansion(Φ, BlochFeshbach(), 3)
-  @test isequal(superoperator(hd), superoperator(bf))
+  reference = floquet_expansion(Φ, HoriDeprit(VanVleck()), 3)
+  gauges = (VanVleck(), FloquetMagnus(), BrillouinWigner(), DesCloizeaux(), Cayley())
+  for gauge in gauges, alg in (HoriDeprit(gauge), BlochFeshbach(gauge))
+    ex = floquet_expansion(Φ, alg, 3)
+    @test isequal(superoperator(ex), superoperator(reference))
+    @test isequal(trace_defect(ex), trace_defect(reference))
+    @test length(jump_amplitudes(ex)) == length(jump_amplitudes(reference))
+    for (k1, k2) in zip(jump_amplitudes(ex), jump_amplitudes(reference))
+      @test isequal(weight(k1), weight(k2))
+      @test isequal(amplitude(k1), amplitude(k2))
+    end
+  end
+  @test isequal(
+    superoperator(floquet_expansion(Φ, FloquetMagnus(), 3)), superoperator(reference)
+  )
   @test_throws ArgumentError floquet_expansion(Φ, HoriDeprit(GKSLNormalForm()), 2)
+  @test_throws ArgumentError floquet_expansion(Φ, FloquetMagnus(1 // 3), 2)
 
   H = drive + (1 // 3) * cos(2 * ω * t) * σy
-  Φ = period_map(lindbladian(H, rotating), ω, t)
-  hd, bf = (no_jump_frame(Φ, algorithm, 6) for algorithm in (HoriDeprit(), BlochFeshbach()))
-  @test all(iszero(a - b) for (a, b) in zip(hd.effective, bf.effective))
-  for field in (:kick, :inverse), (a, b) in zip(getfield(hd, field), getfield(bf, field))
-    @test all(iszero, values(FloquetExpansions.harmonic_combine(a, b, 1, -1)))
+  Φ2 = period_map(lindbladian(H, rotating), ω, t)
+  for gauge in gauges
+    hd, bf = (
+      no_jump_frame(Φ2, alg, 4) for alg in (HoriDeprit(gauge), BlochFeshbach(gauge))
+    )
+    @test all(iszero(a - b) for (a, b) in zip(hd.effective, bf.effective))
+    for field in (:kick, :inverse), (a, b) in zip(getfield(hd, field), getfield(bf, field))
+      @test all(iszero, values(FloquetExpansions.harmonic_combine(a, b, 1, -1)))
+    end
   end
+
+  fm_frame = no_jump_frame(Φ2, BlochFeshbach(FloquetMagnus()), 4)
+  zero_el = zero(fm_frame.effective[1])
+  endpoints = FloquetExpansions.endpoint_value(fm_frame.kick, zero_el)
+  @test iszero(endpoints[1] - one(zero_el))
+  @test all(iszero, endpoints[2:end])
 end
 
 function grade_coefficients(f, degree)

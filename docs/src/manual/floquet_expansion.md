@@ -65,13 +65,13 @@ to [`VanVleck`](@ref) wherever a static gauge is needed; see
 
 ## Computing an expansion
 
-Prepare the time dependence as a [`PeriodicGenerator`](@ref), or pass a symbolic Hamiltonian,
-`Lindbladian`, or `SuperOperator` together with its drive frequency and time variable. Pass an
-[`ExpansionAlgorithm`](@ref) wrapping a [`Gauge`](@ref) (such as `HoriDeprit(VanVleck())`,
-`BlochFeshbach(VanVleck())`, or `HoriDeprit()` / `BlochFeshbach()` which default to
-[`VanVleck`](@ref)), or pass a bare [`Gauge`](@ref) as shorthand for `HoriDeprit(gauge)`. The
-expansion returns a [`FloquetExpansion`](@ref) containing the effective-generator and
-micromotion coefficients.
+Prepare the time dependence as a [`PeriodicGenerator`](@ref), or pass a symbolic Hamiltonian
+(Hermitian or non-Hermitian), `Lindbladian`, or `SuperOperator` together with its drive frequency
+and time variable. Pass an [`ExpansionAlgorithm`](@ref) wrapping a [`Gauge`](@ref) (such as
+`HoriDeprit(VanVleck())`, `BlochFeshbach(VanVleck())`, or `HoriDeprit()` / `BlochFeshbach()`
+which default to [`VanVleck`](@ref)), or pass a bare [`Gauge`](@ref) as shorthand for
+`HoriDeprit(gauge)`. The expansion returns a [`FloquetExpansion`](@ref) containing the
+effective-generator and micromotion coefficients.
 
 ```@docs
 FloquetExpansion

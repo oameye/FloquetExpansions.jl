@@ -115,7 +115,6 @@ function floquet_expansion_series(
   provenance::R,
 ) where {P<:PeriodicGenerator,A<:Union{HoriDeprit,BlochFeshbach},R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
-  generator isa PeriodicGenerator{SQA.QAdd} && require_hermitian_drive(generator)
   return lie_transform_expansion(generator, algorithm, order, provenance)
 end
 
@@ -178,8 +177,10 @@ is assumed nonnegative as a whole, and a negative numeric rate is rejected. A `S
 carries no channels; it can still be completed from its Floquet data or in a supplied
 `JumpBasis`.
 
-Hamiltonian generators are checked for Hermiticity at ingest, including the Hamiltonian of a
-`Lindbladian`. A `SuperOperator` uses the common algebra without a Hermiticity requirement.
+The Hamiltonian of a `Lindbladian` is checked for Hermiticity at ingest. Bare Hamiltonian
+generators (`H` or `PeriodicGenerator{QAdd}`) and `SuperOperator` generators use the common
+algebra without a Hermiticity requirement, so non-Hermitian, ``\\mathcal{PT}``-symmetric, and
+no-jump effective Hamiltonians expand with any `(L, f)` gauge.
 
 # Notes
 
