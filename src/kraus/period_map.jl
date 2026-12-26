@@ -68,16 +68,16 @@ Result of [`floquet_expansion`](@ref) applied to a [`PeriodMap`](@ref): a comple
 ``\\omega^{-N}``, where ``N`` is [`order`](@ref). Read it with [`superoperator`](@ref),
 [`jump_amplitudes`](@ref) and [`trace_defect`](@ref) rather than by field access.
 """
-struct PeriodMapExpansion{G<:Gauge}
+struct PeriodMapExpansion{A<:ExpansionAlgorithm}
   superoperator::SQA.SuperOperator
   amplitudes::Vector{JumpAmplitude}
   trace_defect::SQA.QAdd
-  gauge::G
+  algorithm::A
   order::Int
 end
 
-function Base.show(io::IO, ::MIME"text/plain", Φ::PeriodMapExpansion{G}) where {G}
-  return print(io, "PeriodMapExpansion{", G, "} of order ", Φ.order)
+function Base.show(io::IO, ::MIME"text/plain", Φ::PeriodMapExpansion{A}) where {A}
+  return print(io, "PeriodMapExpansion{", A, "} of order ", Φ.order)
 end
 Base.show(io::IO, Φ::PeriodMapExpansion) = show(io, MIME"text/plain"(), Φ)
 
@@ -430,8 +430,10 @@ function period_map(H::OperatorExpression, wd::Symbolics.Num, t::Symbolics.Num)
   return period_map(SQA.hamiltonian_action(H), wd, t)
 end
 
+const PeriodMapAlgorithm = Union{HoriDeprit{VanVleck},BlochFeshbach{VanVleck}}
+
 """
-    floquet_expansion(Φ::PeriodMap, gauge::VanVleck, order) -> PeriodMapExpansion
+    floquet_expansion(Φ::PeriodMap, algorithm, order) -> PeriodMapExpansion
 
 Expand the one-period map `Φ` in powers of ``1/\\omega_d`` as a completely positive map. The
 result agrees with the exact period map through ``\\omega_d^{-\\text{order}}``, so its logarithm
@@ -445,10 +447,10 @@ the map is completely positive for every drive frequency, and its [`trace_defect
 beyond the retained order. A symbolic rate enters as the nonnegative quantity that [`period_map`](@ref)
 assumes it to be, and complete positivity holds only where that assumption does.
 
-`gauge` fixes the Floquet frame of the no-jump evolution, and its algorithm,
-[`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), computes that frame; both algorithms give the same
-map. Only [`VanVleck`](@ref) is supported. The construction is described in
-[Floquet–Kraus period map](@ref floquet-kraus-theory).
+`algorithm` computes the van Vleck no-jump frame: pass `HoriDeprit()` (or `HoriDeprit(VanVleck())`),
+`BlochFeshbach()` (or `BlochFeshbach(VanVleck())`), or bare `VanVleck()` as shorthand for
+`HoriDeprit(VanVleck())`. Both algorithms give the same map; only [`VanVleck`](@ref) is supported.
+The construction is described in [Floquet–Kraus period map](@ref floquet-kraus-theory).
 
 # Restrictions
 
@@ -469,48 +471,70 @@ julia> H = (1 // 2) * (σ(1, 1) - σ(2, 2)) + cos(ω * t) * (σ(1, 2) + σ(2, 1)
 
 julia> Φ = period_map(hamiltonian_action(H) + (1 // 5) * dissipator(σ(1, 2)), ω, t);
 
-julia> x = floquet_expansion(Φ, VanVleck(), 2)
-PeriodMapExpansion{VanVleck{HoriDeprit}} of order 2
+julia> x = floquet_expansion(Φ, HoriDeprit(), 2)
+PeriodMapExpansion{HoriDeprit{VanVleck}} of order 2
 
 julia> iszero(trace_defect(x))
 false
 ```
 """
-function floquet_expansion(Φ::PeriodMap, gauge::VanVleck, order::Int)
+function floquet_expansion(Φ::PeriodMap, algorithm::ExpansionAlgorithm, order::Int)
+  algorithm isa PeriodMapAlgorithm || throw(
+    ArgumentError(
+      "a period map is expanded in the van Vleck gauge with HoriDeprit or BlochFeshbach only, " *
+      "found $(typeof(algorithm)); pass HoriDeprit() or BlochFeshbach()",
+    ),
+  )
   order >= 1 || throw(ArgumentError("order must be >= 1"))
-  return expand_period_map(Φ, gauge, order, period_map_lowering(Φ.generator, order)...)
+  return expand_period_map(Φ, algorithm, order, period_map_lowering(Φ.generator, order)...)
+end
+
+function floquet_expansion(Φ::PeriodMap, gauge::VanVleck, order::Int)
+  return floquet_expansion(Φ, HoriDeprit(gauge), order)
 end
 
 function expand_period_map(
-  Φ::PeriodMap, gauge::VanVleck, order::Int, ::Tuple{}, times::Vector{Symbolics.Num}
+  Φ::PeriodMap,
+  algorithm::PeriodMapAlgorithm,
+  order::Int,
+  ::Tuple{},
+  times::Vector{Symbolics.Num},
 )
   try
     return expand_period_map(
-      Φ, gauge, order, period_map_scalars(Φ.generator, Complex{Rational{Int128}})..., times
+      Φ,
+      algorithm,
+      order,
+      period_map_scalars(Φ.generator, Complex{Rational{Int128}})...,
+      times,
     )
   catch error
     error isa Union{OverflowError,InexactError} || rethrow()
     return expand_period_map(
-      Φ, gauge, order, period_map_scalars(Φ.generator, Complex{Rational{BigInt}})..., times
+      Φ,
+      algorithm,
+      order,
+      period_map_scalars(Φ.generator, Complex{Rational{BigInt}})...,
+      times,
     )
   end
 end
 
 function expand_period_map(
   Φ::PeriodMap,
-  gauge::VanVleck,
+  algorithm::PeriodMapAlgorithm,
   order::Int,
   parameters::Tuple{Symbolics.Num,Vararg{Symbolics.Num}},
   times::Vector{Symbolics.Num},
 )
   return expand_period_map(
-    Φ, gauge, order, period_map_scalars(Φ.generator, parameters)..., times
+    Φ, algorithm, order, period_map_scalars(Φ.generator, parameters)..., times
   )
 end
 
 function expand_period_map(
   Φ::PeriodMap,
-  gauge::VanVleck,
+  algorithm::PeriodMapAlgorithm,
   order::Int,
   lowering::SQALowering{T},
   coefficients,
@@ -522,7 +546,7 @@ function expand_period_map(
 
   lowered = lowered_channels(lowering, Φ)
   Q = no_jump_generator(lower_harmonics(lowering, Φ.hamiltonian), lowered, zero_element)
-  frame = no_jump_frame(gauge.algorithm, Q, order)
+  frame = no_jump_frame(algorithm, Q, order)
   drive_scales = [convert(SQA.CNum, inverse_drive_power(wd, n)) for n in 0:(2 * order)]
   lift = CoefficientLift(lowering, coefficients)
   records = JumpRecords(
@@ -558,7 +582,7 @@ function expand_period_map(
     lift_graded_superoperator(lift, records, series),
     targets.amplitudes,
     lift_scaled_sum(lift, lift_graded(records, defect)),
-    gauge,
+    algorithm,
     order,
   )
 end
@@ -567,7 +591,7 @@ function floquet_expansion(::PeriodMap, gauge::Gauge, ::Int)
   return throw(
     ArgumentError(
       "a period map is expanded in the van Vleck gauge only, found $(typeof(gauge)); " *
-      "pass VanVleck()",
+      "pass HoriDeprit(), BlochFeshbach(), or VanVleck()",
     ),
   )
 end

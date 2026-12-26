@@ -75,7 +75,7 @@ space = PauliSpace(:qubit)
 H = (Δ / 2) * σz + A * cos(ω * t) * σx
 
 L = hamiltonian_action(H) + γ * dissipator(σx)
-expansion = floquet_expansion(L, ω, t, VanVleck(), 2)
+expansion = floquet_expansion(L, ω, t, HoriDeprit(VanVleck()), 2)
 L_eff = effective_generator(expansion)
 K = micromotion(expansion)(t)
 ```

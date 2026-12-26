@@ -116,15 +116,14 @@ function benchmark_expansion_algorithms!(suite)
   algorithms = (("Hori-Deprit", HoriDeprit()), ("Bloch-Feshbach", BlochFeshbach()))
 
   for (name, algorithm) in algorithms, order in (3, 5)
-    gauge = VanVleck(; algorithm)
     suite["Expansion Algorithm"]["Kerr parametric oscillator"]["$name order $order"] = @benchmarkable floquet_expansion(
-      $kpo, $kpo_ω, $kpo_t, $gauge, $order
+      $kpo, $kpo_ω, $kpo_t, $algorithm, $order
     )
     suite["Expansion Algorithm"]["Driven qubit"]["$name order $order"] = @benchmarkable floquet_expansion(
-      $qubit, $qubit_ω, $qubit_t, $gauge, $order
+      $qubit, $qubit_ω, $qubit_t, $algorithm, $order
     )
     suite["Expansion Algorithm"]["Driven dissipative qubit"]["$name order $order"] = @benchmarkable floquet_expansion(
-      $open_qubit, $open_ω, $open_t, $gauge, $order
+      $open_qubit, $open_ω, $open_t, $algorithm, $order
     )
   end
   return nothing

@@ -24,11 +24,13 @@ never the retained [`effective_component`](@ref) or [`micromotion`](@ref).
 
 See also [`floquet_expansion`](@ref), [`positive_completion`](@ref).
 """
-struct FloquetExpansion{G<:Gauge,P<:PeriodicGenerator,E,C<:Completion,R<:FloquetProvenance}
+struct FloquetExpansion{
+  A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,C<:Completion,R<:FloquetProvenance
+}
   generator::P
   micromotion_components::Vector{P}
   effective_components::Vector{E}
-  gauge::G
+  algorithm::A
   order::Int
   completion::C
   provenance::R
@@ -59,10 +61,15 @@ function Base.getproperty(expansion::FloquetExpansion, name::Symbol)
 end
 
 function Base.propertynames(
-  ::FloquetExpansion{G,P,E,C,R}, private::Bool=false
-) where {G,P,E,C,R}
+  ::FloquetExpansion{A,P,E,C,R}, private::Bool=false
+) where {A,P,E,C,R}
   names = (
-    :generator, :micromotion_components, :effective_components, :gauge, :order, :completion
+    :generator,
+    :micromotion_components,
+    :effective_components,
+    :algorithm,
+    :order,
+    :completion,
   )
   return if private
     (
@@ -78,9 +85,13 @@ function Base.propertynames(
 end
 
 const GeneratorComponent = Union{SQA.QAdd,SQA.SuperOperator}
+const ExpansionSpec = Union{ExpansionAlgorithm,Gauge}
 
-function Base.show(io::IO, ::MIME"text/plain", expansion::FloquetExpansion{G}) where {G}
-  return print(io, "FloquetExpansion{", G, "} of order ", expansion.order)
+expansion_algorithm(algorithm::ExpansionAlgorithm) = algorithm
+expansion_algorithm(gauge::Gauge) = HoriDeprit(gauge)
+
+function Base.show(io::IO, ::MIME"text/plain", expansion::FloquetExpansion{A}) where {A}
+  return print(io, "FloquetExpansion{", A, "} of order ", expansion.order)
 end
 
 Base.show(io::IO, expansion::FloquetExpansion) = show(io, MIME"text/plain"(), expansion)
@@ -89,19 +100,22 @@ generator_phase(::PeriodicGenerator{SQA.QAdd}) = -im
 generator_phase(::PeriodicGenerator{SQA.SuperOperator}) = 1
 
 function floquet_expansion_impl(
-  generator::P, gauge::G, order::Int, provenance::R
-) where {P<:PeriodicGenerator,G<:VanVleck,R<:FloquetProvenance}
+  generator::P,
+  algorithm::Union{HoriDeprit{VanVleck},BlochFeshbach{VanVleck}},
+  order::Int,
+  provenance::R,
+) where {P<:PeriodicGenerator,R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
   generator isa PeriodicGenerator{SQA.QAdd} && require_hermitian_drive(generator)
-  return van_vleck_expansion(generator, gauge, order, provenance)
+  return van_vleck_expansion(generator, algorithm, order, provenance)
 end
 
-function van_vleck_expansion(
-  ::P, ::VanVleck{A}, ::Int, ::R
+function floquet_expansion_impl(
+  ::P, ::A, ::Int, ::R
 ) where {P<:PeriodicGenerator,A<:ExpansionAlgorithm,R<:FloquetProvenance}
   return throw(
     ArgumentError(
-      "no van Vleck expansion implementation for algorithm $(A) and generator $(P)"
+      "no Floquet expansion implementation for algorithm $(A) and generator $(P)"
     ),
   )
 end
@@ -116,10 +130,10 @@ function require_hermitian_drive(generator::PeriodicGenerator{SQA.QAdd})
 end
 
 """
-    floquet_expansion(generator::PeriodicGenerator, gauge, order)
-    floquet_expansion(H::Union{QSym,QAdd}, ωd, t, gauge, order)
-    floquet_expansion(L::Lindbladian, ωd, t, gauge, order)
-    floquet_expansion(S::SuperOperator, ωd, t, gauge, order)
+    floquet_expansion(generator::PeriodicGenerator, algorithm, order)
+    floquet_expansion(H::Union{QSym,QAdd}, ωd, t, algorithm, order)
+    floquet_expansion(L::Lindbladian, ωd, t, algorithm, order)
+    floquet_expansion(S::SuperOperator, ωd, t, algorithm, order)
 
 Expand a periodically driven generator into a time-independent effective generator and periodic
 micromotion, returning a [`FloquetExpansion`](@ref) with `order` retained inverse-frequency
@@ -133,7 +147,9 @@ contributions.
 - `S`: Symbolic time-dependent SecondQuantizedAlgebra `SuperOperator`.
 - `ωd`: Symbolic drive frequency.
 - `t`: Symbolic time variable.
-- `gauge`: [`Gauge`](@ref) fixing the micromotion integration constant.
+- `algorithm`: [`ExpansionAlgorithm`](@ref) wrapping a [`Gauge`](@ref) (such as `HoriDeprit()`,
+  `BlochFeshbach()`, or `BlochFeshbach(GKSLNormalForm())`), or a bare [`Gauge`](@ref) as shorthand
+  for `HoriDeprit(gauge)`.
 - `order`: Number of retained orders; must be at least one.
 
 The `H`, `L`, and `S` forms decompose the time dependence before applying the expansion. The
@@ -161,8 +177,8 @@ julia> @variables ω::Real t::Real g::Real;
 
 julia> H = harmonics(ω * (a' * a) + g * cos(ω * t) * (a + a'), ω, t);
 
-julia> vv = floquet_expansion(H, VanVleck(), 1)
-FloquetExpansion{VanVleck{HoriDeprit}} of order 1
+julia> vv = floquet_expansion(H, HoriDeprit(VanVleck()), 1)
+FloquetExpansion{HoriDeprit{VanVleck}} of order 1
 
 julia> effective_generator(vv)
 ω * a' * a
@@ -176,32 +192,48 @@ To expand the one-period map instead of the generator, build it with [`period_ma
 See also [`effective_generator`](@ref), [`effective_component`](@ref), [`micromotion`](@ref),
 [`positive_completion`](@ref), and [`harmonics`](@ref).
 """
+function floquet_expansion(
+  generator::PeriodicGenerator, algorithm::ExpansionAlgorithm, order::Int
+)
+  return floquet_expansion_impl(generator, algorithm, order, NoProvenance())
+end
+
 function floquet_expansion(generator::PeriodicGenerator, gauge::Gauge, order::Int)
-  return floquet_expansion_impl(generator, gauge, order, NoProvenance())
+  return floquet_expansion(generator, HoriDeprit(gauge), order)
 end
 
 function floquet_expansion(
-  S::SQA.SuperOperator, wd::Symbolics.Num, t::Symbolics.Num, gauge::Gauge, order::Int
+  S::SQA.SuperOperator, wd::Symbolics.Num, t::Symbolics.Num, spec::ExpansionSpec, order::Int
 )
-  return floquet_expansion_impl(harmonics(S, wd, t), gauge, order, NoProvenance())
+  return floquet_expansion_impl(
+    harmonics(S, wd, t), expansion_algorithm(spec), order, NoProvenance()
+  )
 end
 
 function floquet_expansion(
-  H::OperatorExpression, wd::Symbolics.Num, t::Symbolics.Num, gauge::Gauge, order::Int
+  H::OperatorExpression,
+  wd::Symbolics.Num,
+  t::Symbolics.Num,
+  spec::ExpansionSpec,
+  order::Int,
 )
-  return floquet_expansion_impl(harmonics(qadd(H), wd, t), gauge, order, NoProvenance())
+  return floquet_expansion_impl(
+    harmonics(qadd(H), wd, t), expansion_algorithm(spec), order, NoProvenance()
+  )
 end
 
 function floquet_expansion(
   L::SQA.Lindbladian{SQA.QAdd},
   wd::Symbolics.Num,
   t::Symbolics.Num,
-  gauge::Gauge,
+  spec::ExpansionSpec,
   order::Int,
 )
   require_hermitian_drive(harmonics(SQA.hamiltonian(L), wd, t))
   provenance = microscopic_provenance(L, wd, t)
-  return floquet_expansion_impl(harmonics(L, wd, t), gauge, order, provenance)
+  return floquet_expansion_impl(
+    harmonics(L, wd, t), expansion_algorithm(spec), order, provenance
+  )
 end
 
 function reattach(component::E, wd::Symbolics.Num, n::Int) where {E<:GeneratorComponent}

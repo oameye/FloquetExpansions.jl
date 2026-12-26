@@ -133,9 +133,10 @@ end
 
 @testset "Hori–Deprit and Bloch/Feshbach give the same period map" begin
   Φ = period_map(lindbladian(drive, decay), ω, t)
-  hd = floquet_expansion(Φ, VanVleck(), 3)
-  bf = floquet_expansion(Φ, VanVleck(; algorithm=BlochFeshbach()), 3)
+  hd = floquet_expansion(Φ, HoriDeprit(), 3)
+  bf = floquet_expansion(Φ, BlochFeshbach(), 3)
   @test isequal(superoperator(hd), superoperator(bf))
+  @test_throws ArgumentError floquet_expansion(Φ, HoriDeprit(GKSLNormalForm()), 2)
 
   H = drive + (1 // 3) * cos(2 * ω * t) * σy
   Φ = period_map(lindbladian(H, rotating), ω, t)

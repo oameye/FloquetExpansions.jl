@@ -164,7 +164,7 @@ end
   for N in (2, 3), algorithm in (BlochFeshbach(), HoriDeprit())
     data = FE.native_expansion_data(algorithm, G, N, 3)
     exact = FE.SQALowering{Q}(G)
-    reference = floquet_expansion(G, VanVleck(; algorithm), N + 1)
+    reference = floquet_expansion(G, algorithm, N + 1)
     @test all(iszero, data.recurrence.S)
     for n in 0:N
       @test nearly_same(
