@@ -12,12 +12,15 @@ end
 function harmonic_combine(A::Harmonics{X}, B::Harmonics{X}, α::Number, β::Number) where {X}
   C = Harmonics{X}()
   for (k, value) in A
-    C[k] = α * value
+    v = α * value
+    iszero(v) || (C[k] = v)
   end
   for (k, value) in B
     scaled = β * value
+    iszero(scaled) && continue
     if haskey(C, k)
-      C[k] = C[k] + scaled
+      updated = C[k] + scaled
+      iszero(updated) ? delete!(C, k) : (C[k] = updated)
     else
       C[k] = scaled
     end
@@ -30,10 +33,28 @@ function harmonic_product(A::Harmonics{X}, B::Harmonics{X}) where {X}
   for (ka, a) in A, (kb, b) in B
     k = ka + kb
     prod = a * b
+    iszero(prod) && continue
     if haskey(C, k)
-      C[k] = C[k] + prod
+      updated = C[k] + prod
+      iszero(updated) ? delete!(C, k) : (C[k] = updated)
     else
       C[k] = prod
+    end
+  end
+  return C
+end
+
+function harmonic_commutator(A::Harmonics{X}, B::Harmonics{X}) where {X}
+  C = Harmonics{X}()
+  for (ka, a) in A, (kb, b) in B
+    k = ka + kb
+    comm = native_commutator(a, b)
+    iszero(comm) && continue
+    if haskey(C, k)
+      updated = C[k] + comm
+      iszero(updated) ? delete!(C, k) : (C[k] = updated)
+    else
+      C[k] = comm
     end
   end
   return C
@@ -95,7 +116,20 @@ function kick_mul(A::Vector{Harmonics{X}}, B::Vector{Harmonics{X}}, N::Int) wher
 end
 
 function kick_commutator(A::Vector{Harmonics{X}}, B::Vector{Harmonics{X}}, N::Int) where {X}
-  return kick_add(kick_mul(A, B, N), kick_mul(B, A, N), N, 1, -1)
+  out = kick_zero(X, N)
+  for n in 0:N
+    coefficient = Harmonics{X}()
+    for j in 0:n
+      j + 1 <= length(A) || continue
+      n - j + 1 <= length(B) || continue
+      isempty(A[j + 1]) && continue
+      isempty(B[n - j + 1]) && continue
+      comm = harmonic_commutator(A[j + 1], B[n - j + 1])
+      isempty(comm) || (coefficient = harmonic_combine(coefficient, comm, 1, 1))
+    end
+    out[n + 1] = coefficient
+  end
+  return out
 end
 
 function kick_exp(A::Vector{Harmonics{X}}, identity::X, N::Int) where {X}
@@ -247,15 +281,66 @@ struct VanVleckSlot end
 
 static_slot!(::VanVleckSlot, ::Int, Vhat) = (Vhat, zero(Vhat))
 check_slot(::VanVleckSlot, average, E) = true
+record_checkpoint!(::VanVleckSlot, ::Int, E, S, kick, Vhat) = nothing
 
-mutable struct GKSLSlot{P<:NativeRepresentation,F,X,O,T}
+struct RecurrenceCheckpoint{X,O,T}
+  order::Int
+  E::Vector{X}
+  S::Vector{X}
+  kick::Vector{Harmonics{X}}
+  H::Vector{O}
+  channels::Vector{GradedChannel{T}}
+  methods::Vector{Symbol}
+  Vhat::X
+end
+
+mutable struct GKSLSlot{P<:NativeRepresentation,F,Pr,X,O,T,R}
   representation::P
   families::F
+  prosen_family::Pr
   L0::X
   H::Vector{O}
   channels::Vector{GradedChannel{T}}
   base_dimension::Int
   methods::Vector{Symbol}
+  checkpoints::Dict{Int,RecurrenceCheckpoint{X,O,T}}
+  overrides::Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}
+  cover_policies::Dict{Int,Matrix{T}}
+  accepted_stats::Dict{Int,Tuple{Int,Matrix{T}}}
+  backtracked::Bool
+end
+
+function snapshot_kick(kick::Vector{Harmonics{X}}, order::Int) where {X}
+  return Harmonics{X}[k <= order ? kick[k] : copy(kick[k]) for k in eachindex(kick)]
+end
+
+function slot_channel_state(
+  channels::Vector{GradedChannel{T}}, order::Int, dim::Int
+) where {T}
+  known = known_gram(channels, order, dim)
+  indices, active = active_channels(channels, order, dim)
+  return known, indices, active, active_weights(channels, indices)
+end
+
+function record_checkpoint!(
+  slot::GKSLSlot{P,F,Pr,X,O,T,R},
+  order::Int,
+  E::Vector{X},
+  S::Vector{X},
+  kick::Vector{Harmonics{X}},
+  Vhat::X,
+) where {P,F,Pr,X,O,T,R}
+  slot.checkpoints[order] = RecurrenceCheckpoint{X,O,T}(
+    order,
+    copy(E),
+    copy(S),
+    snapshot_kick(kick, order),
+    copy(slot.H),
+    copy_channels(slot.channels),
+    copy(slot.methods),
+    Vhat,
+  )
+  return nothing
 end
 
 function static_slot!(slot::GKSLSlot, order::Int, Vhat)
@@ -264,20 +349,35 @@ function static_slot!(slot::GKSLSlot, order::Int, Vhat)
     ensure_superoperator!(representation, Vhat)
   end
   dimension = representation_dimension(representation, slot.base_dimension)
-  known = known_gram(slot.channels, order, dimension)
-  indices, active = active_channels(slot.channels, order, dimension)
-  rates = active_weights(slot.channels, indices)
-  step = try
-    native_order_step(
-      representation, slot.families, slot.L0, Vhat, known, active, rates, order
-    )
-  catch error
-    if error isa NativePositivityError && error.failed_order == 0
-      throw(NativePositivityError(error.message, error.certificate, order))
+  known, indices, active, rates = slot_channel_state(slot.channels, order, dimension)
+  step = if haskey(slot.overrides, order)
+    slot.overrides[order]
+  else
+    policy = get(slot.cover_policies, order, nothing)
+    try
+      native_order_step(
+        representation,
+        slot.families,
+        slot.prosen_family,
+        slot.L0,
+        Vhat,
+        known,
+        active,
+        rates,
+        order,
+        slot.backtracked,
+        isnothing(policy) ? :minimal : :cover,
+        policy,
+      )
+    catch error
+      if error isa NativePositivityError && error.failed_order == 0
+        throw(NativePositivityError(error.message, error.certificate, order))
+      end
+      rethrow()
     end
-    rethrow()
   end
   final_dim = representation_dimension(representation, slot.base_dimension)
+  slot.accepted_stats[order] = (size(step.solution.newborn, 2), step.solution.dark_residual)
   push!(slot.methods, step.method)
   push!(slot.H, step.H)
   accept_native_step!(slot.channels, indices, step, order)
@@ -298,23 +398,32 @@ function initial_kick(::HoriDeprit, L::Harmonics{X}) where {X}
 end
 
 function floquet_recurrence(
-  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot
+  algorithm::BlochFeshbach, L::Harmonics{X}, N::Int, slot, resume=nothing
 ) where {X}
   L0 = L[0]
   identity = one(L0)
   zero_element = zero(L0)
-  E = X[L0]
-  S = X[]
-  Y = initial_kick(algorithm, L)
-  N == 0 && return E, S, Y
-  push!(Y, harmonic_integral(L))
+  if isnothing(resume)
+    E = X[L0]
+    S = X[]
+    Y = initial_kick(algorithm, L)
+    N == 0 && return E, S, Y
+    push!(Y, harmonic_integral(L))
+    start_order = 1
+  else
+    E = copy(resume.E)
+    S = copy(resume.S)
+    Y = snapshot_kick(resume.kick, resume.order)
+    start_order = resume.order
+  end
 
-  for order in 1:N
+  for order in start_order:N
     offset = intrinsic_offset(bf_truncated_kick(Y, order), S, order, identity, zero_element)
     base = -offset
     trial = harmonic_with_static(Y[order + 1], base)
     res = bf_static_residual(L, Y, E, order, trial)
     Vhat = harmonic_average(res, zero_element)
+    record_checkpoint!(slot, order, E, S, Y, Vhat)
     En, Sn = static_slot!(slot, order, Vhat)
     push!(S, Sn)
     push!(E, En)
@@ -333,22 +442,34 @@ function floquet_recurrence(
   return E, S, Y
 end
 
-function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot) where {X}
+function floquet_recurrence(
+  algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot, resume=nothing
+) where {X}
   L0 = L[0]
   identity = one(L0)
   zero_element = zero(L0)
-  E = X[L0]
-  S = X[]
-  G = initial_kick(algorithm, L)
-  N == 0 && return E, S, G
+  if isnothing(resume)
+    E = X[L0]
+    S = X[]
+    G = initial_kick(algorithm, L)
+    N == 0 && return E, S, G
+    start_order = 1
+  else
+    E = copy(resume.E)
+    S = copy(resume.S)
+    G = snapshot_kick(resume.kick, resume.order)
+    start_order = resume.order
+  end
 
-  for order in 1:N
+  for order in start_order:N
     truncated = hd_truncated_generator(G, order)
     kick = kick_exp(truncated, identity, order)
     base = -intrinsic_offset(kick, S, order, identity, zero_element)
     G[order + 1] = harmonic_with_static(G[order + 1], base)
     W = hd_generator_series(L, G, order)[order + 1]
-    En, Sn = static_slot!(slot, order, harmonic_average(W, zero_element))
+    Vhat = harmonic_average(W, zero_element)
+    record_checkpoint!(slot, order, E, S, G, Vhat)
+    En, Sn = static_slot!(slot, order, Vhat)
     push!(S, Sn)
     push!(E, En)
     if !iszero(Sn)
@@ -371,6 +492,91 @@ function floquet_recurrence(algorithm::HoriDeprit, L::Harmonics{X}, N::Int, slot
   return E, S, G
 end
 
+function initial_prosen_family(
+  representation::AlgebraicLiouvilleRepresentation, L0::AlgebraSuperoperator
+)
+  return try_build_prosen_family(representation, L0)
+end
+initial_prosen_family(::NativeRepresentation, _) = nothing
+
+function backtrack_order_candidates(n::Int, N::Int)
+  lo = fld(N, 2) + 1
+  hi = min(n - 1, 2 * n - N - 1)
+  first_pass = lo <= hi ? collect(hi:-1:lo) : Int[]
+  in_first = Set{Int}(first_pass)
+  rest = Int[k for k in (n - 1):-1:1 if !(k in in_first)]
+  return vcat(first_pass, rest)
+end
+
+function restore_slot_checkpoint!(slot::GKSLSlot, cp::RecurrenceCheckpoint, step)
+  k = cp.order
+  slot.H = copy(cp.H)
+  slot.channels = copy_channels(cp.channels)
+  slot.methods = copy(cp.methods)
+  slot.backtracked = true
+  slot.overrides[k] = step
+  filter!(p -> first(p) <= k, slot.overrides)
+  filter!(p -> first(p) <= k, slot.checkpoints)
+  filter!(p -> first(p) <= k, slot.accepted_stats)
+  return slot
+end
+
+function try_same_order_farkas_step(
+  slot::GKSLSlot,
+  n::Int,
+  dim::Int,
+  obstructed,
+  obs_count::Int,
+  tried_same_order::Set{Tuple{Int,Int}},
+)
+  representation = slot.representation
+  (slot.families isa FiniteSylvesterFamily || !haskey(slot.checkpoints, n)) &&
+    return nothing
+  (n, obs_count) in tried_same_order && return nothing
+  push!(tried_same_order, (n, obs_count))
+  cp_n = slot.checkpoints[n]
+  known_n, _, active_n, rates_n = slot_channel_state(cp_n.channels, n, dim)
+  extra_n = farkas_targeted_directions(
+    representation,
+    slot.L0,
+    active_n,
+    obstructed,
+    min(n + 1, representation.gauge_degree + 1),
+  )
+  isempty(extra_n) && return nothing
+  step_n = try_extended_family_step(
+    representation, slot.families, slot.L0, cp_n.Vhat, known_n, active_n, rates_n, extra_n
+  )
+  return isnothing(step_n) ? nothing : (cp_n, step_n)
+end
+
+function try_backtrack_pass(
+  slot::GKSLSlot,
+  candidates::Vector{Int},
+  dimension::Int,
+  W_tot,
+  W_n,
+  obstructed,
+  augment::Bool,
+  obs_count::Int,
+  tried_expansions::Set{Tuple{Int,Bool,Int}},
+)
+  representation = slot.representation
+  for k in candidates
+    haskey(slot.checkpoints, k) || continue
+    (k, augment, obs_count) in tried_expansions && continue
+    push!(tried_expansions, (k, augment, obs_count))
+    cp = slot.checkpoints[k]
+    dim_k = representation_dimension(representation, dimension)
+    known_k, _, active_k, rates_k = slot_channel_state(cp.channels, k, dim_k)
+    step_k = try_cover_expansion_at_order(
+      slot, cp, known_k, active_k, rates_k, W_tot, W_n, obstructed, augment, min(k + 2, 5)
+    )
+    isnothing(step_k) || return (cp, step_k)
+  end
+  return nothing
+end
+
 function native_recurrence(
   algorithm::Union{BlochFeshbach,HoriDeprit},
   representation::NativeRepresentation,
@@ -388,10 +594,98 @@ function native_recurrence(
   check_gksl_form(representation, L0)
 
   H = [native_hamiltonian(representation, L0)]
+  O = eltype(H)
+  R = typeof(real(zero(T)))
   N == 0 &&
     return NativeRecurrence(X[L0], X[], H, initial_kick(algorithm, L), channels, Symbol[])
   families = native_gauge_families(representation, L0)
-  slot = GKSLSlot(representation, families, L0, H, channels, dimension, Symbol[])
-  E, S, kick = floquet_recurrence(algorithm, L, N, slot)
-  return NativeRecurrence(E, S, H, kick, channels, slot.methods)
+  prosen = initial_prosen_family(representation, L0)
+  slot = GKSLSlot(
+    representation,
+    families,
+    prosen,
+    L0,
+    H,
+    channels,
+    dimension,
+    Symbol[],
+    Dict{Int,RecurrenceCheckpoint{X,O,T}}(),
+    Dict{Int,NativeStaticStep{X,O,ExactStaticSolution{T,R}}}(),
+    Dict{Int,Matrix{T}}(),
+    Dict{Int,Tuple{Int,Matrix{T}}}(),
+    false,
+  )
+
+  if !(representation isa AlgebraicLiouvilleRepresentation)
+    E, S, kick = floquet_recurrence(algorithm, L, N, slot)
+    return NativeRecurrence(E, S, slot.H, kick, slot.channels, slot.methods)
+  end
+
+  obstructions = Dict{Int,Vector{Matrix{T}}}()
+  tried_expansions = Set{Tuple{Int,Bool,Int}}()
+  tried_same_order = Set{Tuple{Int,Int}}()
+  max_attempts = 4 * N * N
+  attempts = 0
+  resume_cp = nothing
+
+  while true
+    try
+      E, S, kick = floquet_recurrence(algorithm, L, N, slot, resume_cp)
+      return NativeRecurrence(E, S, slot.H, kick, slot.channels, slot.methods)
+    catch error
+      error isa NativePositivityError || rethrow()
+      n = error.failed_order
+      (n >= 1 && attempts < max_attempts) || rethrow()
+      attempts += 1
+      dim = representation_dimension(representation, dimension)
+      cert = error.certificate
+      _, act_n = active_channels(slot.channels, n, dim)
+      W_n = pullback_farkas_witness(cert, act_n, dim)
+      isnothing(W_n) || push!(get!(Vector{Matrix{T}}, obstructions, n), W_n)
+      obs_list = get(obstructions, n, Matrix{T}[])
+      obs_count = length(obs_list)
+      W_tot = combine_witnesses(obs_list, dim)
+      obstructed = isnothing(cert) ? nothing : cert.obstructed
+
+      candidates = n >= 2 ? backtrack_order_candidates(n, N) : Int[]
+      expanded = try_backtrack_pass(
+        slot,
+        candidates,
+        dimension,
+        W_tot,
+        W_n,
+        obstructed,
+        false,
+        obs_count,
+        tried_expansions,
+      )
+      if isnothing(expanded)
+        expanded = try_same_order_farkas_step(
+          slot, n, dim, obstructed, obs_count, tried_same_order
+        )
+      end
+      if isnothing(expanded)
+        expanded = try_backtrack_pass(
+          slot,
+          candidates,
+          dimension,
+          W_tot,
+          W_n,
+          obstructed,
+          true,
+          obs_count,
+          tried_expansions,
+        )
+      end
+      isnothing(expanded) && rethrow()
+      cp_hit, step_hit = expanded
+      if !isnothing(W_tot) && cp_hit.order < n
+        slot.cover_policies[cp_hit.order] = W_tot
+      end
+      filter!(entry -> entry[1] <= cp_hit.order, tried_expansions)
+      filter!(entry -> entry[1] <= cp_hit.order, tried_same_order)
+      restore_slot_checkpoint!(slot, cp_hit, step_hit)
+      resume_cp = cp_hit
+    end
+  end
 end
