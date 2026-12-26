@@ -1,0 +1,46 @@
+name: Performance
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+    paths:
+      - '.github/workflows/Performance.yml'
+      - 'src/**'
+      - 'ext/**'
+      - 'lib/**'
+      - 'benchmark/**'
+      - 'Project.toml'
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') }}
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: write
+
+env:
+  JULIA_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+
+jobs:
+  benchmarks:
+    name: Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    if: ${{ !github.event.pull_request.draft }}
+    steps:
+      - uses: MilesCranmer/AirspeedVelocity.jl@action-v1
+        with:
+          julia-version: '1.13'
+          tune: 'true'
+          bench-on: ${{ github.event.pull_request.head.sha }}
+          job-summary: ${{ github.event.pull_request.head.repo.full_name != github.repository }}

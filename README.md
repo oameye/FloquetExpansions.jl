@@ -2,7 +2,8 @@
  
 [![docs](https://img.shields.io/badge/docs-online-blue.svg)](https://oameye.github.io/FloquetExpansions.jl/)
 [![codecov](https://codecov.io/gh/oameye/FloquetExpansions.jl/branch/main/graph/badge.svg)](https://app.codecov.io/gh/oameye/FloquetExpansions.jl)
-[![Benchmarks](https://github.com/oameye/FloquetExpansions.jl/actions/workflows/Benchmarks.yaml/badge.svg?branch=main)](https://oameye.github.io/FloquetExpansions.jl/benchmark/)
+[![Tests](https://github.com/oameye/FloquetExpansions.jl/actions/workflows/Tests.yml/badge.svg?branch=main)](https://github.com/oameye/FloquetExpansions.jl/actions/workflows/Tests.yml)
+[![Quality](https://github.com/oameye/FloquetExpansions.jl/actions/workflows/Quality.yml/badge.svg?branch=main)](https://github.com/oameye/FloquetExpansions.jl/actions/workflows/Quality.yml)
 
 [![Code Style: Blue](https://img.shields.io/badge/blue%20style%20-%20blue-4495d1.svg)](https://github.com/JuliaDiff/BlueStyle)
 [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)

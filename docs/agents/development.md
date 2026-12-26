@@ -20,9 +20,9 @@ The v0.0.1 policy permits breaking changes. Update every in-repository caller, t
 
 ## Test structure
 
-`test/runtests.jl` discovers tests with ParallelTestRunner. In the normal unfiltered `Pkg.test()` path it deliberately removes `quality/JET`, because JET is a separate acceptance gate with its own environment and workflow. Adding an ordinary `test/**/*.jl` file is otherwise enough to register it; there is no central test list to update.
+`test/runtests.jl` discovers behavioral tests with ParallelTestRunner. In the normal unfiltered `Pkg.test()` path it excludes `helpers/` and `quality/`, because package-hygiene, doctest, and compiler contracts run in `make quality` and `.github/workflows/Quality.yml` rather than as behavioral tests. Adding an ordinary `test/**/*.jl` file is otherwise enough to register it; there is no central test list to update.
 
-Passing positional test arguments filters the discovered suite. Keep JET invocation explicit through `make jet` rather than relying on the default test command.
+Passing positional test arguments filters the discovered suite. Keep quality and JET invocation explicit through `make quality` or `make jet` rather than relying on the default test command.
 
 The qualified expert API is marked with `@public` in `src/FloquetExpansions.jl` rather than exported. `test/runtests.jl` explicitly imports those names into each isolated test worker. When that expert seam changes, update the module declaration and the test-worker import list together.
 
@@ -37,19 +37,20 @@ The qualified expert API is marked with `@public` in `src/FloquetExpansions.jl` 
 
 ## The gate loop
 
-Use the smallest check that answers the current question, then run the relevant acceptance gates before handoff. **`make test` and `make jet` are separate gates and neither covers the other.**
+Use the smallest check that answers the current question, then run the relevant acceptance gates before handoff. **`make test` and `make quality` (including `make jet`) are separate gates and neither covers the other.**
 
 | Command | Runs | CI |
 | --- | --- | --- |
-| `make format` | JuliaFormatter in-place over the repository | `Format.yml` checks formatting |
-| `make test` | the default ParallelTestRunner suite, including Aqua, CheckConcreteStructs, ExplicitImports and doctests, but excluding `quality/JET` | `Tests.yml` |
-| `make jet` | `test/quality/JET.jl`: package JET plus explicit optimizer-stability workloads | `JET.yml` |
-| `make docs` | the Documenter build with `checkdocs=:exports`; doctests are disabled here because the test suite owns them | `Documentation.yml` |
-| `make bench` | the benchmark suite | `Benchmarks.yaml` |
+| `make format` | JuliaFormatter in-place over the repository | `Lint.yml` (`Format`) checks formatting |
+| `make test` | the behavioral test suites for `ExactSpectrahedra` and `FloquetExpansions` (excluding `quality/`) | `Tests.yml` |
+| `make quality` | all quality contracts (`Aqua`, `CheckConcreteStructs`, `Documenter`, `ExplicitImports`, `JET`) for both packages | `Quality.yml` |
+| `make jet` | `JET.jl` static analysis and optimizer-stability workloads for both packages | `Quality.yml` |
+| `make docs` | the Documenter build with `checkdocs=:exports`; doctests are disabled here because `Quality.yml` owns them | `Documentation.yml` |
+| `make bench` | the benchmark suite (`benchmark/benchmarks.jl` via `benchmark/runbenchmarks.jl`) | `Performance.yml` (`AirspeedVelocity.jl`) |
 
-`make all` is `setup format test docs`; it does not run JET, benchmarks, or the CI-only spell check.
+`make all` is `setup format test quality docs`; it does not run benchmarks or the CI-only spell check.
 
-Spelling is checked on pull requests by `SpellCheck.yml`, configured by `.typos.toml`.
+Spelling is checked by `Lint.yml` (`Typos`), configured by `.typos.toml`.
 
 ## Building the docs
 

@@ -28,7 +28,7 @@ Scope: `src/`. Test code follows `development.md`.
 
 ## Formatting
 
-JuliaFormatter owns formatting, configured by `.JuliaFormatter.toml`: `blue` style, indent 2. Run `make format`. `.github/workflows/Format.yml` runs `jlfmt --check --verbose .` over the repository.
+JuliaFormatter owns formatting, configured by `.JuliaFormatter.toml`: `blue` style, indent 2. Run `make format`. `.github/workflows/Lint.yml` (`Format`) runs `jlfmt --check --verbose .` over the repository.
 
 ## Comments and docstrings
 
