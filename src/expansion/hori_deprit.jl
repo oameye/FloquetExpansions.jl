@@ -59,8 +59,8 @@ function assemble_resolvent(
   return result
 end
 
-function van_vleck_expansion(
-  generator::P, algorithm::HoriDeprit{VanVleck}, order::Int, provenance::R
+function lie_transform_expansion(
+  generator::P, algorithm::HoriDeprit{<:LieTransformGauge}, order::Int, provenance::R
 ) where {P<:PeriodicGenerator,R<:FloquetProvenance}
   nodes = (order * (order + 1)) ÷ 2
   dressed_generator = [zero(generator) for _ in 1:nodes]

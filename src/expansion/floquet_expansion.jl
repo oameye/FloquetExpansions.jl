@@ -99,15 +99,17 @@ Base.show(io::IO, expansion::FloquetExpansion) = show(io, MIME"text/plain"(), ex
 generator_phase(::PeriodicGenerator{SQA.QAdd}) = -im
 generator_phase(::PeriodicGenerator{SQA.SuperOperator}) = 1
 
+const LieTransformGauge = Union{VanVleck,FloquetMagnus}
+
 function floquet_expansion_impl(
   generator::P,
-  algorithm::Union{HoriDeprit{VanVleck},BlochFeshbach{VanVleck}},
+  algorithm::Union{HoriDeprit{<:LieTransformGauge},BlochFeshbach{<:LieTransformGauge}},
   order::Int,
   provenance::R,
 ) where {P<:PeriodicGenerator,R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
   generator isa PeriodicGenerator{SQA.QAdd} && require_hermitian_drive(generator)
-  return van_vleck_expansion(generator, algorithm, order, provenance)
+  return lie_transform_expansion(generator, algorithm, order, provenance)
 end
 
 function floquet_expansion_impl(
