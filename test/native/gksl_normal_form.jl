@@ -160,14 +160,14 @@ end
   @test_throws "order must be >= 1" floquet_expansion(
     hamiltonian_action(H) + loss, ω, t, GKSLNormalForm(), 0
   )
-  @test_throws "admits no positive static gauge" floquet_expansion(
+  @test_throws "order 5 of the GKSL normal form admits no positive static gauge" floquet_expansion(
     hamiltonian_action(
       (1 // 2) * (a + a') * cos(ω * t) + (1 // 3) * (a^2 + (a')^2) * cos(2 * ω * t)
     ) + (1 // 2) * dissipator(a' * a),
     ω,
     t,
     GKSLNormalForm(),
-    5,
+    6,
   )
   @test_throws "floating-point" floquet_expansion(
     hamiltonian_action(H + 0.4 * (a + a') * cos(ω * t)) + loss, ω, t, GKSLNormalForm(), 3

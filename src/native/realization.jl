@@ -218,9 +218,10 @@ function floquet_expansion_native(
     )
   catch error
     error isa NativePositivityError || rethrow()
+    failed = error.failed_order > 0 ? error.failed_order + 1 : order
     throw(
       ArgumentError(
-        "order $order of the GKSL normal form admits no positive static gauge " *
+        "order $failed of the GKSL normal form admits no positive static gauge " *
         "with the available gauge engines; lower the requested order",
       ),
     )
