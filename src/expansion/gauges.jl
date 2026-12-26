@@ -273,7 +273,8 @@ defect ``\\langle \\mathcal{D}^\\dagger(O) \\rangle - O`` in open systems.
   `PauliSpace`, `NLevelSpace`, `FockSpace` number, and `PhaseSpace` quadrature observables.
 
 Pass `ObservableGauge(O)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly
-to [`floquet_expansion`](@ref) as shorthand for `HoriDeprit(ObservableGauge(O))`.
+to [`floquet_expansion`](@ref) as shorthand for `HoriDeprit(ObservableGauge(O))`. See
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # References
 
@@ -327,7 +328,7 @@ products. Resonant terms with vanishing ``H_0`` eigenvalue throw an `ArgumentErr
 
 Pass `BirkhoffNormalForm(...)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or
 directly to [`floquet_expansion`](@ref) as shorthand for
-`HoriDeprit(BirkhoffNormalForm(...))`.
+`HoriDeprit(BirkhoffNormalForm(...))`. See [Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -381,7 +382,8 @@ Select the block-diagonalizing static Floquet gauge for a nontrivial Hermitian p
   adiabatic elimination).
 
 Pass `BlockDiagonal(P)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly to
-[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(BlockDiagonal(P))`.
+[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(BlockDiagonal(P))`. See
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -425,7 +427,8 @@ Compose two gauges by computing the expansion in `inner` first and then applying
 transformation of `outer` (total static factor ``W = W_{\\mathrm{outer}} W_{\\mathrm{inner}}``).
 
 Supported outer gauges are static-similarity gauges such as [`ObservableGauge`](@ref),
-[`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), and nested `CompositeGauge` values.
+[`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), and nested `CompositeGauge` values. See
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
