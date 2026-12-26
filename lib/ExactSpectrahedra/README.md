@@ -1,5 +1,7 @@
 # ExactSpectrahedra.jl
 
+[![docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://oameye.github.io/FloquetExpansions.jl/ExactSpectrahedra/dev/)
+
 Exact rational and symbolic Hermitian spectrahedron feasibility, certified $LDL^\dagger$
 factorizations, Farkas infeasibility certificates, and exact Hermitian Lyapunov equations
 backed by Nemo/FLINT.
