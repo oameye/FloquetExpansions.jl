@@ -60,7 +60,7 @@ function assemble_resolvent(
 end
 
 function van_vleck_expansion(
-  generator::P, gauge::VanVleck{HoriDeprit}, order::Int, provenance::R
+  generator::P, algorithm::HoriDeprit{VanVleck}, order::Int, provenance::R
 ) where {P<:PeriodicGenerator,R<:FloquetProvenance}
   nodes = (order * (order + 1)) ÷ 2
   dressed_generator = [zero(generator) for _ in 1:nodes]
@@ -93,11 +93,15 @@ function van_vleck_expansion(
     push!(effective, effective_n)
 
     if n < order - 1
-      next_micromotion = SQA.simplify(antiderivative(remove_average(resolvent), gauge))
+      next_micromotion = SQA.simplify(
+        antiderivative(remove_average(resolvent), algorithm.gauge)
+      )
       push!(K, next_micromotion)
       push!(Kdot, derivative(next_micromotion))
     end
   end
 
-  return FloquetExpansion(generator, K, effective, gauge, order, Uncompleted(), provenance)
+  return FloquetExpansion(
+    generator, K, effective, algorithm, order, Uncompleted(), provenance
+  )
 end

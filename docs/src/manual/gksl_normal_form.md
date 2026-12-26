@@ -19,9 +19,10 @@ The mathematical construction behind the normal form is summarized in
 
 ## Choosing the gauge
 
-Pass [`GKSLNormalForm`](@ref) to [`floquet_expansion`](@ref) in place of [`VanVleck`](@ref).
-Both [`HoriDeprit`](@ref) (default) and [`BlochFeshbach`](@ref) are supported and produce the
-same effective coefficients.
+Pass [`GKSLNormalForm`](@ref) inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref) (for
+example `HoriDeprit(GKSLNormalForm())` or `BlochFeshbach(GKSLNormalForm())`), or pass bare
+`GKSLNormalForm()` directly to [`floquet_expansion`](@ref) as shorthand for
+`HoriDeprit(GKSLNormalForm())`. Both algorithms produce the same effective coefficients.
 
 ```@docs
 GKSLNormalForm

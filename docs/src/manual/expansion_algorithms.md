@@ -4,7 +4,10 @@ CurrentModule = FloquetExpansions
 
 # [Expansion algorithms](@id expansion-algorithms-manual)
 
-After the gauge, the second choice in a Floquet expansion is the algorithm that computes it.
+An [`ExpansionAlgorithm`](@ref) wraps the chosen [`Gauge`](@ref) (defaulting to
+[`VanVleck`](@ref)), so `HoriDeprit()` and `BlochFeshbach()` compute the same van Vleck
+expansion with different recurrences, and `HoriDeprit(GKSLNormalForm())` and
+`BlochFeshbach(GKSLNormalForm())` do the same for the GKSL normal form.
 
 ```@docs
 ExpansionAlgorithm
@@ -35,8 +38,7 @@ periodic_hamiltonian = harmonics(H, ω, t)
 periodic_liouvillian = harmonics(hamiltonian_action(H) + γ * dissipator(σx), ω, t)
 
 function median_runtime_ms(generator, algorithm, order)
-  gauge = VanVleck(; algorithm)
-  trial = @benchmark floquet_expansion($generator, $gauge, $order) samples=7 evals=1
+  trial = @benchmark floquet_expansion($generator, $algorithm, $order) samples=7 evals=1
   return median(trial).time / 1e6
 end
 

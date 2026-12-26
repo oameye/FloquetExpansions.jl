@@ -38,8 +38,13 @@ end
   H = PeriodicGenerator(Dict(0 => 1 * σz, 1 => H1, -1 => H1', 2 => H2, -2 => H2'), ω_ea)
   order = 6
 
-  hori_deprit = floquet_expansion(H, VanVleck(), order)
-  bloch_feshbach = floquet_expansion(H, VanVleck(; algorithm=BlochFeshbach()), order)
+  hori_deprit = floquet_expansion(H, HoriDeprit(), order)
+  bloch_feshbach = floquet_expansion(H, BlochFeshbach(), order)
+
+  @test HoriDeprit() == HoriDeprit(VanVleck())
+  @test BlochFeshbach() == BlochFeshbach(VanVleck())
+  @test typeof(floquet_expansion(H, VanVleck(), 1)) ==
+    typeof(floquet_expansion(H, HoriDeprit(), 1))
 
   for n in 0:(order - 1)
     @test ea_vanishes(
@@ -51,12 +56,11 @@ end
     @test ea_vanishes(time_average(micromotion(bloch_feshbach, n)))
   end
 
-  leading = floquet_expansion(H, VanVleck(; algorithm=BlochFeshbach()), 1)
+  leading = floquet_expansion(H, BlochFeshbach(), 1)
   @test ea_vanishes(effective_component(leading, 0) - H[0])
   @test iszero(micromotion(leading))
 
-  unsupported = VanVleck(; algorithm=UnsupportedExpansionAlgorithm())
-  @test_throws ArgumentError floquet_expansion(H, unsupported, 2)
+  @test_throws ArgumentError floquet_expansion(H, UnsupportedExpansionAlgorithm(), 2)
 end
 
 @testset "Bloch Feshbach Hamiltonian leading correction" begin
@@ -79,7 +83,7 @@ end
   end
   expected_micromotion = PeriodicGenerator(expected_micromotion_components, ω_ea_ref)
 
-  expansion = floquet_expansion(H, VanVleck(; algorithm=BlochFeshbach()), 2)
+  expansion = floquet_expansion(H, BlochFeshbach(), 2)
   @test ea_vanishes(effective_component(expansion, 1) - ω_ea_ref^(-1) * expected_effective)
   @test ea_vanishes(micromotion(expansion, 1) - ω_ea_ref^(-1) * expected_micromotion)
 end
@@ -107,7 +111,7 @@ end
   @test !ea_vanishes(metric_correction)
 
   for algorithm in (HoriDeprit(), BlochFeshbach())
-    expansion = floquet_expansion(H, VanVleck(; algorithm), 3)
+    expansion = floquet_expansion(H, algorithm, 3)
     @test ea_vanishes(effective_component(expansion, 2) - ω_ea_dc^(-2) * des_cloizeaux)
   end
 end
@@ -139,8 +143,8 @@ end
   order = 5
 
   for L in (symmetric, resonant_triple)
-    hori_deprit = floquet_expansion(L, VanVleck(; algorithm=HoriDeprit()), order)
-    bloch_feshbach = floquet_expansion(L, VanVleck(; algorithm=BlochFeshbach()), order)
+    hori_deprit = floquet_expansion(L, HoriDeprit(), order)
+    bloch_feshbach = floquet_expansion(L, BlochFeshbach(), order)
 
     for n in 0:(order - 1)
       @test ea_vanishes(
@@ -181,7 +185,7 @@ end
   end
   expected_micromotion = PeriodicGenerator(expected_micromotion_components, ω_ea_map_ref)
 
-  expansion = floquet_expansion(L, VanVleck(; algorithm=BlochFeshbach()), 2)
+  expansion = floquet_expansion(L, BlochFeshbach(), 2)
   @test ea_vanishes(
     effective_component(expansion, 1) - ω_ea_map_ref^(-1) * expected_effective
   )
@@ -201,7 +205,7 @@ end
   frame = JumpBasis(σx, σy, σz)
 
   hori_deprit, bloch_feshbach = map((HoriDeprit(), BlochFeshbach())) do algorithm
-    raw = floquet_expansion(L, ω_ea_cp, t_ea_cp, VanVleck(; algorithm), 2)
+    raw = floquet_expansion(L, ω_ea_cp, t_ea_cp, algorithm, 2)
     positive_completion(raw, Gram(), frame)
   end
 
@@ -241,8 +245,8 @@ end
   end
 
   for algorithm in (HoriDeprit(), BlochFeshbach())
-    hamiltonian = floquet_expansion(H, VanVleck(; algorithm), order)
-    lifted = floquet_expansion(L, VanVleck(; algorithm), order)
+    hamiltonian = floquet_expansion(H, algorithm, order)
+    lifted = floquet_expansion(L, algorithm, order)
 
     for n in 0:(order - 1)
       expected = coherent_superoperator(effective_component(hamiltonian, n))

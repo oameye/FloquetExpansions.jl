@@ -11,9 +11,9 @@ const SQA = SecondQuantizedAlgebra
   a = Destroy(FockSpace(:c), :a)
   for H in (a' * a, a' * a + (a + a') * cos(ω * t))
     G = harmonics(hamiltonian_action(H), ω, t)
-    for algorithm in (HoriDeprit(), BlochFeshbach())
-      native = floquet_expansion(G, GKSLNormalForm(; algorithm), 3)
-      reference = floquet_expansion(G, VanVleck(; algorithm), 3)
+    for Alg in (HoriDeprit, BlochFeshbach)
+      native = floquet_expansion(G, Alg(GKSLNormalForm()), 3)
+      reference = floquet_expansion(G, Alg(VanVleck()), 3)
       @test isempty(channels(native))
       @test size(kossakowski(native, jump_basis(native))) == (0, 0)
       @test size(kossakowski(native)) == (0, 0)
@@ -39,8 +39,8 @@ end
     PeriodicGenerator(Dict(0 => zero(SQA.SuperOperator)), ω),
     PeriodicGenerator(Dict{Int,SQA.SuperOperator}(), ω),
   )
-    for algorithm in (HoriDeprit(), BlochFeshbach()), N in (1, 2, 3)
-      native = floquet_expansion(G, GKSLNormalForm(; algorithm), N)
+    for Alg in (HoriDeprit, BlochFeshbach), N in (1, 2, 3)
+      native = floquet_expansion(G, Alg(GKSLNormalForm()), N)
       @test order(native) == N
       @test iszero(effective_generator(native))
       @test iszero(hamiltonian(native))
