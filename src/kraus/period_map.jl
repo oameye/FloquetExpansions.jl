@@ -430,7 +430,25 @@ function period_map(H::OperatorExpression, wd::Symbolics.Num, t::Symbolics.Num)
   return period_map(SQA.hamiltonian_action(H), wd, t)
 end
 
-const PeriodMapAlgorithm = Union{HoriDeprit{VanVleck},BlochFeshbach{VanVleck}}
+function check_period_map_algorithm(algorithm::ExpansionAlgorithm)
+  algorithm isa Union{HoriDeprit,BlochFeshbach} || throw(
+    ArgumentError(
+      "a period map is expanded with HoriDeprit or BlochFeshbach only, found $(typeof(algorithm))",
+    ),
+  )
+  gauge = algorithm.gauge
+  gauge_series_kind(gauge) isa Union{LieSeriesGauge,AssociativeSeriesGauge} || throw(
+    ArgumentError(
+      "a period map requires a free-algebra (L, f) gauge, found $(typeof(gauge))"
+    ),
+  )
+  iszero(gauge_time_origin(gauge)) || throw(
+    ArgumentError(
+      "a period map requires time origin t0 = 0, found t0 = $(gauge_time_origin(gauge))"
+    ),
+  )
+  return algorithm
+end
 
 """
     floquet_expansion(Φ::PeriodMap, algorithm, order) -> PeriodMapExpansion
@@ -447,10 +465,16 @@ the map is completely positive for every drive frequency, and its [`trace_defect
 beyond the retained order. A symbolic rate enters as the nonnegative quantity that [`period_map`](@ref)
 assumes it to be, and complete positivity holds only where that assumption does.
 
-`algorithm` computes the van Vleck no-jump frame: pass `HoriDeprit()` (or `HoriDeprit(VanVleck())`),
-`BlochFeshbach()` (or `BlochFeshbach(VanVleck())`), or bare `VanVleck()` as shorthand for
-`HoriDeprit(VanVleck())`. Both algorithms give the same map; only [`VanVleck`](@ref) is supported.
-The construction is described in [Floquet–Kraus period map](@ref floquet-kraus-theory).
+`algorithm` computes the no-jump Floquet frame: pass [`HoriDeprit`](@ref) or
+[`BlochFeshbach`](@ref) wrapping any free-algebra `(L, f)` gauge with time origin ``t_0 = 0``
+([`VanVleck`](@ref), [`FloquetMagnus`](@ref) with `t0 = 0`, [`BrillouinWigner`](@ref),
+[`DesCloizeaux`](@ref), or [`Cayley`](@ref)), or a bare gauge as shorthand for
+`HoriDeprit(gauge)`. Because static no-jump gauge factors cancel telescopically inside each
+truncated jump amplitude, every supported algorithm and gauge produces the exact same
+[`superoperator`](@ref), [`jump_amplitudes`](@ref), and [`trace_defect`](@ref);
+`BlochFeshbach(FloquetMagnus())` and `BlochFeshbach(BrillouinWigner())` avoid nonlinear kick
+normalizations inside the no-jump recurrence. The construction is described in
+[Floquet–Kraus period map](@ref floquet-kraus-theory).
 
 # Restrictions
 
@@ -479,27 +503,18 @@ false
 ```
 """
 function floquet_expansion(Φ::PeriodMap, algorithm::ExpansionAlgorithm, order::Int)
-  algorithm isa PeriodMapAlgorithm || throw(
-    ArgumentError(
-      "a period map is expanded in the van Vleck gauge with HoriDeprit or BlochFeshbach only, " *
-      "found $(typeof(algorithm)); pass HoriDeprit() or BlochFeshbach()",
-    ),
-  )
+  checked = check_period_map_algorithm(algorithm)
   order >= 1 || throw(ArgumentError("order must be >= 1"))
-  return expand_period_map(Φ, algorithm, order, period_map_lowering(Φ.generator, order)...)
+  return expand_period_map(Φ, checked, order, period_map_lowering(Φ.generator, order)...)
 end
 
-function floquet_expansion(Φ::PeriodMap, gauge::VanVleck, order::Int)
+function floquet_expansion(Φ::PeriodMap, gauge::Gauge, order::Int)
   return floquet_expansion(Φ, HoriDeprit(gauge), order)
 end
 
 function expand_period_map(
-  Φ::PeriodMap,
-  algorithm::PeriodMapAlgorithm,
-  order::Int,
-  ::Tuple{},
-  times::Vector{Symbolics.Num},
-)
+  Φ::PeriodMap, algorithm::A, order::Int, ::Tuple{}, times::Vector{Symbolics.Num}
+) where {A<:Union{HoriDeprit,BlochFeshbach}}
   try
     return expand_period_map(
       Φ,
@@ -522,11 +537,11 @@ end
 
 function expand_period_map(
   Φ::PeriodMap,
-  algorithm::PeriodMapAlgorithm,
+  algorithm::A,
   order::Int,
   parameters::Tuple{Symbolics.Num,Vararg{Symbolics.Num}},
   times::Vector{Symbolics.Num},
-)
+) where {A<:Union{HoriDeprit,BlochFeshbach}}
   return expand_period_map(
     Φ, algorithm, order, period_map_scalars(Φ.generator, parameters)..., times
   )
@@ -534,12 +549,12 @@ end
 
 function expand_period_map(
   Φ::PeriodMap,
-  algorithm::PeriodMapAlgorithm,
+  algorithm::A,
   order::Int,
   lowering::SQALowering{T},
   coefficients,
   times::Vector{Symbolics.Num},
-) where {T}
+) where {A<:Union{HoriDeprit,BlochFeshbach},T}
   wd = Φ.generator.wd
   identity = algebra_identity(lowering.algebra)
   zero_element = zero(identity)
@@ -584,14 +599,5 @@ function expand_period_map(
     lift_scaled_sum(lift, lift_graded(records, defect)),
     algorithm,
     order,
-  )
-end
-
-function floquet_expansion(::PeriodMap, gauge::Gauge, ::Int)
-  return throw(
-    ArgumentError(
-      "a period map is expanded in the van Vleck gauge only, found $(typeof(gauge)); " *
-      "pass HoriDeprit(), BlochFeshbach(), or VanVleck()",
-    ),
   )
 end

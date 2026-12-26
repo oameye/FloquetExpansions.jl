@@ -7,10 +7,11 @@ CurrentModule = FloquetExpansions
 A generator expansion describes the driven dynamics by an effective generator, which exists only
 where the one-period map has a time-independent logarithm. The one-period map can instead be
 expanded directly: [`period_map`](@ref) builds the exact map of one period, and
-[`floquet_expansion`](@ref) expands it in powers of ``1/\omega_d``, in the same gauge and with the
-same algorithms and `order` as a generator, into a superoperator that is completely positive at
-every drive frequency. Use it when complete positivity of the stroboscopic evolution matters more
-than a generator, or when no GKSL effective generator exists.
+[`floquet_expansion`](@ref) expands it in powers of ``1/\omega_d``, with any ``t_0 = 0``
+`(L, f)` gauge and algorithm (`HoriDeprit` or `BlochFeshbach`) and the same `order` as a
+generator, into a superoperator that is completely positive at every drive frequency. All
+supported no-jump gauges yield the exact same period map. Use it when complete positivity of the
+stroboscopic evolution matters more than a generator, or when no GKSL effective generator exists.
 
 ```@docs
 period_map
