@@ -123,8 +123,10 @@ polynomial degree. Families of increasing degree are tried in turn.
 
 ## Solving the dark equation
 
-The dark equation is an affine positive-semidefinite feasibility problem. It is solved in exact
-arithmetic in three steps:
+The dark equation is an affine positive-semidefinite feasibility problem (see
+[Spectrahedra and facial reduction](@extref ExactSpectrahedra exact-spectrahedra-theory)
+in [ExactSpectrahedra.jl](@extref ExactSpectrahedra exact-spectrahedra-home)). It is solved
+in exact arithmetic in three steps:
 
 1. **Facial reduction.** Untouched dark blocks and common-kernel subspaces must already be
    positive semidefinite, and positivity forces the rows over their kernels to vanish. These

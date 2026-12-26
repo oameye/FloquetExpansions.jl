@@ -43,11 +43,18 @@ jobs:
         with:
           save-always: false
       - uses: julia-actions/julia-buildpkg@v1
-      - name: Build ExactSpectrahedra docs
-        run: |
-          julia --project=lib/ExactSpectrahedra/docs -e 'using Pkg; Pkg.instantiate()'
-          julia --project=lib/ExactSpectrahedra/docs lib/ExactSpectrahedra/docs/make.jl
-      - uses: julia-actions/julia-docdeploy@v1
+      - name: Deploy ExactSpectrahedra docs
+        uses: julia-actions/julia-docdeploy@v1
+        with:
+          project: lib/ExactSpectrahedra
+          install-package: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
+          JULIA_DEBUG: "Documenter"
+          DATADEPS_ALWAYS_ACCEPT: true
+      - name: Deploy FloquetExpansions docs
+        uses: julia-actions/julia-docdeploy@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # For authentication with GitHub Actions token
           DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }} # For authentication with SSH deploy key
