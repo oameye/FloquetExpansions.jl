@@ -20,6 +20,9 @@ pages = [
   ],
   "Literature" => "literature.md",
   "Examples" => [
+    "Floquet gauges on a driven qubit" => "examples/floquet_gauges.md",
+    "Reducing a driven three-level Λ system" => "examples/normal_forms_and_subspaces.md",
+    "Driven oscillators: Birkhoff and Rahav" => "examples/driven_oscillator_gauges.md",
     "CP-completion" => "examples/cp_completion.md",
     "GKSL normal form" => "examples/gksl_normal_form.md",
     "Floquet mean-field comparison" => "examples/floquet_meanfield_comparison.md",

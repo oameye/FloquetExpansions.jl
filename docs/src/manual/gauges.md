@@ -4,12 +4,13 @@ CurrentModule = FloquetExpansions
 
 # [Gauges](@id gauges-manual)
 
-Every Floquet expansion splits the driven evolution into a time-independent effective generator
-and periodic micromotion. Different [`Gauge`](@ref) choices select different representatives of
-the same slow dynamics, related by a static similarity transformation. Pass a gauge inside
-[`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly to [`floquet_expansion`](@ref) as
-shorthand for `HoriDeprit(gauge)`. The mathematical classification behind these choices is
-developed in [Floquet gauges](@ref floquet-gauges-theory).
+Every Floquet expansion fixes the static frame ``W = e^{\mathcal{S}}`` separating slow
+evolution from periodic micromotion while leaving the quasienergy spectrum invariant. Pass any
+[`Gauge`](@ref) inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly to
+[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(gauge)`. See [Floquet gauges](@ref floquet-gauges-theory) for the defining equations, and the worked
+examples [Choosing a Floquet gauge on a driven qubit](@ref floquet-gauges-examples),
+[Reducing a driven three-level Λ system](@ref normal-forms-subspaces-examples), and
+[Driven oscillators: Birkhoff normal forms and the Rahav gauge](@ref driven-oscillator-gauges-examples).
 
 ```@docs
 Gauge
@@ -17,26 +18,37 @@ Gauge
 
 ## Choosing a gauge
 
-| Gauge | Condition / target | Closed H | Open L | Best suited for |
-| --- | --- | --- | --- | --- |
-| [`VanVleck`](@ref) | ``\langle \mathcal{K} \rangle = 0`` | Hermitian, Lie series | TP and HP, Lie series | Phase-independent effective dynamics |
-| [`FloquetMagnus`](@ref) | ``\mathcal{K}(t_0) = 0`` | Hermitian, Lie series | TP and HP, Lie series | Stroboscopic evolution anchored at ``t_0`` |
-| [`BrillouinWigner`](@ref) | ``\langle e^{\mathcal{K}} \rangle = 1`` | Non-Hermitian from ``\omega_d^{-2}`` | TP and HP; zero mode is ``\langle \rho_{\mathrm{NESS}} \rangle`` | Wave-operator form and period-averaged steady states |
-| [`DesCloizeaux`](@ref) | ``\langle \sinh \mathcal{K} \rangle = 0`` | Hermitian (polar) | TP and HP (biorthogonal) | Hermitianized wave-operator representative |
-| [`Cayley`](@ref) | ``\langle 2 \tanh(\mathcal{K}/2) \rangle = 0`` | Hermitian | TP and HP | Odd Cayley-transform wave-operator representative |
-| [`ObservableGauge`](@ref) | Align ``\langle \mathcal{D}(O) \rangle`` with ``O`` | ``[O, \langle \mathcal{D}(O) \rangle] = 0`` (exact for ``x, p``) | Exact ``\langle \mathcal{D}^\dagger(O) \rangle = O`` | Reading out a chosen observable without dressing bias |
-| [`BirkhoffNormalForm`](@ref) | ``[Q, \mathcal{G}_{\mathrm{eff}}] = 0`` | Hermitian | Secular (coherent ``\mathcal{L}_0``) | Conserving a semisimple grading ``Q`` |
-| [`BlockDiagonal`](@ref) | Decouple ``P`` and ``I - P`` | Hermitian (Schrieffer–Wolff) | TP and HP (adiabatic elimination) | Isolating a slow or target subspace ``P`` |
-| [`CompositeGauge`](@ref) | ``W = W_{\mathrm{outer}} W_{\mathrm{inner}}`` | Composes outer static gauge | Composes outer static gauge | Combining two gauge conditions sequentially |
-| [`GKSLNormalForm`](@ref) | GKSL form at every order | Reduces to `VanVleck` | Completely positive GKSL | Open systems needing CP effective Lindbladians |
+| Goal | Gauge | Preserves | Requires / watch out for |
+| --- | --- | --- | --- |
+| Phase-independent effective model | [`VanVleck`](@ref) | Hermitian (``H``), TP/HP (``\mathcal{L}``), Lie additivity | Dress by ``e^{\pm iK(t_0)}`` for stroboscopic readout [Bukov2015](@cite) |
+| Stroboscopic evolution at ``t_0`` | [`FloquetMagnus`](@ref) | Hermitian (``H``), TP/HP (``\mathcal{L}``), Lie additivity | ``t_0``-dependent from ``\omega_d^{-1}`` [^fm-sym] |
+| Period-averaged NESS or BW series | [`BrillouinWigner`](@ref) | TP/HP (``\mathcal{L}``); zero mode is ``\langle\rho_{\mathrm{NESS}}\rangle`` | Non-Hermitian, non-GKSL, non-additive from ``\omega_d^{-2}`` [^bw-ext] |
+| Polar / biorthogonal wave operator | [`DesCloizeaux`](@ref) | Hermitian (``H``), TP/HP (``\mathcal{L}``) | Non-additive at ``\mathcal{O}(\mathcal{K}^3)``; singular at EPs [Sternheim1972](@cite) |
+| Rational Cayley-transform map | [`Cayley`](@ref) | Hermitian (``H``), TP/HP (``\mathcal{L}``) | Non-additive at ``\mathcal{O}(\mathcal{K}^3)``; poles at ``\|\mathcal{K}\| = \pi`` [Iserles2001](@cite) |
+| Bare readout of observable ``O`` | [`ObservableGauge`](@ref) | ``[O,\langle\mathcal{D}(O)\rangle]=0`` (``H``); ``\langle\mathcal{D}^\dagger(O)\rangle=O`` (``\mathcal{L}``) | Exact on canonical ``x, p`` [^rahav-gr]; open lift can leave GKSL [Schnell2021](@cite) |
+| Conserve semisimple grading ``Q`` | [`BirkhoffNormalForm`](@ref) | Hermitian (``H``), ``[Q, H_{\mathrm{eff}}]=0`` | Non-resonant ``H_0`` spectrum; coherent ``\mathcal{L}_0`` for open systems [Shillito2022](@cite) |
+| Decouple projector subspace ``P`` | [`BlockDiagonal`](@ref) | Hermitian (``H``), TP/HP (``\mathcal{L}``) | Invariant ``P`` and spectral gap; open AE can violate CP at high order [^tokieda] |
+| Strictly GKSL open generator | [`GKSLNormalForm`](@ref) | Completely positive GKSL at every order | Exact coefficients and embeddable Floquet cone [Schnell2020, Mizuta2021](@cite) |
+| Combine two static conditions | [`CompositeGauge`](@ref) | Enforces `outer` strictly | Non-commutative [^comp-order] |
+
+[^fm-sym]: Finite-order truncations of `FloquetMagnus(t0)` introduce spurious ``t_0``-dependence in approximate quasienergies one order beyond truncation and can break symmetries preserved by `VanVleck()` [Eckardt2015](@cite); a time-reversal-symmetric ``t_0`` cancels all odd orders [Haeberlen1968, Blanes2009](@cite).
+
+[^bw-ext]: From ``\omega_d^{-2}``, `BrillouinWigner()` generates spurious two-body cross-terms on noninteracting subsystems and responds to pure scalar shifts ``\mu\cos(\omega_d t)I`` [Mikami2016Brillouin](@cite).
+
+[^rahav-gr]: Simultaneous alignment of both ``x`` and ``p`` is overdetermined at ``\omega_d^{-4}`` whenever ``\partial^2 V \neq 0`` [Grozdanov1988](@cite); aligning ``x`` removes the ``\omega_d^{-3}`` momentum-linear term while leaving an irreducible ``\omega_d^{-4}`` kinetic term ``p^2 g(x)`` [Rahav2003, Rahav2003PRL](@cite).
+
+[^tokieda]: Higher-order open adiabatic elimination can violate complete positivity regardless of slow-manifold gauge [Tokieda2024](@cite), so treat `BlockDiagonal(P)` as a spectral/subspace reduction rather than a CP-enforcing gauge.
+
+[^comp-order]: `CompositeGauge(outer, inner)` applies `outer` after `inner` (``W = W_{\mathrm{outer}} W_{\mathrm{inner}}``). The `inner` invariant survives when its defining operator commutes with `outer` (for example ``[Q, P] = 0`` or ``[O, P] = 0``); wrapping an open non-unitary `ObservableGauge` outside `GKSLNormalForm()` can leave the GKSL cone.
 
 ## Free-algebra ``(L, f)`` gauges
 
-These gauges depend only on the harmonic support and apply verbatim to Hermitian Hamiltonians,
-non-Hermitian Hamiltonians, and Liouvillians. Start with [`VanVleck`](@ref) for
-phase-independent effective generators or [`FloquetMagnus`](@ref) when initial-time
-stroboscopic alignment matters; use [`BrillouinWigner`](@ref), [`DesCloizeaux`](@ref), or
-[`Cayley`](@ref) when comparing against wave-operator formulations.
+These five gauges depend only on harmonic support and apply verbatim to Hermitian Hamiltonians,
+non-Hermitian Hamiltonians, and Liouvillians; all ``t_0 = 0`` members yield the identical
+[`period_map`](@ref). Start with [`VanVleck`](@ref) for phase-independent effective models
+[Goldman2014, Eckardt2015, Bukov2015](@cite), or switch to [`FloquetMagnus`](@ref) for
+stroboscopic protocols anchored at ``t_0`` [Haeberlen1968, Kuwahara2016](@cite); see
+[Choosing a Floquet gauge on a driven qubit](@ref floquet-gauges-examples).
 
 ```@docs
 VanVleck
@@ -48,9 +60,9 @@ Cayley
 
 ## Observable-aligned gauge
 
-Choose [`ObservableGauge`](@ref) when an experiment or calculation tracks a specific Hermitian
-observable ``O`` and you want the static frame rotated (or, in open systems, similarity-shifted)
-to align the time-averaged dressed observable with ``O``.
+Use [`ObservableGauge`](@ref) when comparing bare effective-frame expectation values directly
+against period-averaged measurements of a Hermitian observable ``O`` without applying
+micromotion dressing [Rahav2003, Ikeda2021](@cite).
 
 ```@docs
 ObservableGauge
@@ -58,10 +70,13 @@ ObservableGauge
 
 ## Structural normal-form and composite gauges
 
-Choose [`BirkhoffNormalForm`](@ref) to remove non-resonant terms that change a conserved grading
-``Q``, [`BlockDiagonal`](@ref) to decouple a projector subspace ``P`` from its complement (in
-both closed Schrieffer–Wolff and open adiabatic-elimination settings), and
-[`CompositeGauge`](@ref) to chain an outer static gauge on top of any inner gauge.
+Use [`BirkhoffNormalForm`](@ref) to strip non-resonant ``Q``-changing terms [Venkatraman2022,
+Xiao2025](@cite), [`BlockDiagonal`](@ref) to combine Floquet averaging with closed
+Schrieffer–Wolff decoupling [Bukov2016, Wang2024Floquet](@cite) or open adiabatic elimination
+[Kessler2012, Reiter2012, Macieszczak2016](@cite), and [`CompositeGauge`](@ref) to chain an
+outer static gauge on top of any inner gauge; see
+[Reducing a driven three-level Λ system](@ref normal-forms-subspaces-examples) and
+[Driven oscillators: Birkhoff normal forms and the Rahav gauge](@ref driven-oscillator-gauges-examples).
 
 ```@docs
 BirkhoffNormalForm
@@ -71,5 +86,7 @@ CompositeGauge
 
 ## Open-system positivity gauge
 
-When a truncated open-system expansion must remain of completely positive GKSL form at every
-order, use [`GKSLNormalForm`](@ref); see [GKSL normal form](@ref gksl-normal-form-manual).
+When a truncated open-system generator must remain completely positive at every order, use
+[`GKSLNormalForm`](@ref); see [GKSL normal form](@ref gksl-normal-form-manual) for choosing
+between `GKSLNormalForm()`, [`positive_completion`](@ref), and [`period_map`](@ref)
+[Haddadfarshi2015, Schnell2021, Mori2023](@cite).
