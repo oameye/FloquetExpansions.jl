@@ -68,6 +68,7 @@ include("expansion/gauges.jl")
 include("expansion/floquet_expansion.jl")
 include("expansion/hori_deprit.jl")
 include("expansion/bloch_feshbach.jl")
+include("expansion/observable_gauge.jl")
 
 include("gksl/floquet.jl")
 
@@ -108,6 +109,7 @@ export BrillouinWigner,
   FloquetMagnus,
   GKSLNormalForm,
   Gauge,
+  ObservableGauge,
   PeriodicGenerator,
   QuasienergyOperator,
   VanVleck,

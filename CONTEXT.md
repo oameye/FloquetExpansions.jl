@@ -57,6 +57,9 @@ The gauge defined by ``\langle \sinh \mathcal{K} \rangle = 0`` (equivalently ``\
 **Cayley gauge**:
 The gauge defined by ``\langle 2 \tanh(\mathcal{K}/2) \rangle = 0``, setting the period average of the Cayley transform ``\mathcal{C} = 2(\mathcal{M} - 1)(\mathcal{M} + 1)^{-1}`` to zero. It preserves Hermiticity for Hamiltonians and trace annihilation plus Hermiticity preservation for Liouvillians, agrees with the van Vleck gauge through order ``\omega_d^{-2}``, and first differs at order ``\omega_d^{-3}``. Selected by `Cayley()`.
 
+**Observable-aligned gauge**:
+The generalized Rahav gauge for a Hermitian observable ``O``, obtained from the van Vleck expansion by a static similarity ``\mathcal{W} = e^{\mathcal{S}}`` chosen order by order to eliminate the ``\operatorname{im}(\operatorname{ad}_O)`` component of ``\langle \mathcal{D}(O) \rangle - O`` in closed systems (enforcing ``[O, \langle \mathcal{D}(O) \rangle] = 0`` for bounded/discrete observables and exact ``\langle \mathcal{D}(O) \rangle = O`` for canonical `PhaseSpace` quadratures), and additionally cancelling the remaining ``\ker(\operatorname{ad}_O)`` defect in open systems via a trace-preserving, Hermiticity-preserving static superoperator so ``\langle \mathcal{D}^\dagger(O) \rangle = O``. Selected by `ObservableGauge(O)`.
+
 **GKSL normal form**:
 The gauge whose micromotion is the van Vleck micromotion followed by a static similarity ``W = e^{S}``, with the order-``n`` static gauge ``S_n`` fixed by a normal-form condition on the dark Kossakowski quotient so that every truncation of the effective generator is of GKSL form. It has the van Vleck spectrum through the retained order and equals the van Vleck gauge wherever every ``S_n`` vanishes. Selected by `GKSLNormalForm`.
 _Avoid_: calling it a van Vleck expansion or a positive completion; it changes the retained coefficients, and completion never does.
