@@ -207,9 +207,6 @@ end
 
 const GKSLAlgorithm = Union{HoriDeprit{<:GKSLNormalForm},BlochFeshbach{<:GKSLNormalForm}}
 
-with_van_vleck(::HoriDeprit) = HoriDeprit(VanVleck())
-with_van_vleck(::BlochFeshbach) = BlochFeshbach(VanVleck())
-
 function floquet_expansion_native(
   coefficients,
   generator::PeriodicGenerator{SQA.SuperOperator},
@@ -299,7 +296,7 @@ function floquet_expansion_impl(
   provenance::R,
 ) where {R<:FloquetProvenance}
   reference = floquet_expansion_impl(
-    generator, with_van_vleck(algorithm), order, provenance
+    generator, with_gauge(algorithm, VanVleck()), order, provenance
   )
   return FloquetExpansion(
     generator,

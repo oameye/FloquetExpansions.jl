@@ -26,41 +26,50 @@ abstract type ExpansionAlgorithm end
 """
     VanVleck()
 
-Select the van Vleck gauge, ``\\langle \\mathcal{K} \\rangle = 0``. This gives the micromotion
-generator zero period average and makes the effective generator independent of the drive's
-initial phase. The condition fixes every retained effective and micromotion coefficient uniquely.
+Select the van Vleck gauge ``\\langle \\mathcal{K} \\rangle = 0``, the unique phase-independent
+Lie-series gauge.
 
-`VanVleck()` is the default gauge of [`HoriDeprit`](@ref) and [`BlochFeshbach`](@ref). Passing
-`VanVleck()` directly to [`floquet_expansion`](@ref) is shorthand for `HoriDeprit(VanVleck())`.
+It gives the micromotion generator zero period average while preserving Hermiticity (closed),
+trace annihilation and Hermiticity preservation (open), drive symmetries, and linked-cluster
+additivity [VanVleck1929, Goldman2014, Eckardt2015, Bukov2015](@cite). It is the default gauge
+of [`HoriDeprit`](@ref) and [`BlochFeshbach`](@ref); passing `VanVleck()` directly to
+[`floquet_expansion`](@ref) is shorthand for `HoriDeprit(VanVleck())`. See
+[Floquet gauges](@ref floquet-gauges-theory).
 
-# References
+# Examples
 
-The van Vleck construction follows [VanVleck1929](@cite), and its Floquet-space formulation
-follows [Rahav2003](@cite), [Eckardt2015](@cite), and [Bukov2015](@cite).
+```jldoctest
+julia> h = FockSpace(:cavity); a = Destroy(h, :a);
+
+julia> @variables ω::Real t::Real g::Real;
+
+julia> H = harmonics(a' * a + g * cos(ω * t) * (a + a'), ω, t);
+
+julia> vv = floquet_expansion(H, VanVleck(), 3)
+FloquetExpansion{HoriDeprit{VanVleck}} of order 3
+
+julia> iszero(simplify(time_average(micromotion(vv))))
+true
+```
+
+See also [`FloquetMagnus`](@ref), [`BrillouinWigner`](@ref), [`DesCloizeaux`](@ref),
+[`Cayley`](@ref).
 """
 struct VanVleck <: Gauge end
 
 """
     FloquetMagnus(t0=0)
 
-Select the Floquet–Magnus gauge anchored at initial time `t0`, fixing the micromotion
-generator by ``\\mathcal{K}(t_0) = 0``. The effective generator is the stroboscopic generator
-of the one-period evolution starting at `t0`, related to [`VanVleck`](@ref) by the static
-similarity ``\\mathcal{G}_{\\mathrm{FM}}(t_0) = e^{\\mathcal{K}_{\\mathrm{VV}}(t_0)}
-\\mathcal{G}_{\\mathrm{VV}} e^{-\\mathcal{K}_{\\mathrm{VV}}(t_0)}``.
+Select the Floquet–Magnus gauge anchored at initial time `t0`, fixing
+``\\mathcal{K}(t_0) = 0``.
 
-Unlike [`VanVleck`](@ref), the retained effective-generator coefficients generally depend on
-`t0` (and therefore on the initial phase of the drive) from order ``\\omega_d^{-1}`` onward.
-`t0` may be a real number or a symbolic `Symbolics.Num` expression, and defaults to `0`.
-
-Pass `FloquetMagnus(t0)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref) to choose the
-expansion algorithm, or pass it directly to [`floquet_expansion`](@ref) as shorthand for
-`HoriDeprit(FloquetMagnus(t0))`. Both algorithms produce the same retained coefficients.
-
-# References
-
-The Floquet–Magnus expansion follows [Casas2001](@cite), [Blanes2009](@cite),
-[Bukov2015](@cite), and [Mikami2016Brillouin](@cite).
+The effective generator is the stroboscopic generator of the one-period evolution starting at
+`t0` [Haeberlen1968, Casas2001, Blanes2009, Bukov2015, Kuwahara2016](@cite). Unlike
+[`VanVleck`](@ref), retained coefficients depend on `t0` from order ``\\omega_d^{-1}`` onward
+and finite truncations introduce spurious ``t_0``-dependence one order beyond truncation. `t0`
+may be a real number or symbolic `Symbolics.Num` and defaults to `0`. Both [`HoriDeprit`](@ref)
+and [`BlochFeshbach`](@ref) return the same retained coefficients. See
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -77,6 +86,8 @@ FloquetExpansion{HoriDeprit{FloquetMagnus{Int64}}} of order 3
 julia> iszero(simplify(micromotion(fm)(0)))
 true
 ```
+
+See also [`VanVleck`](@ref), [`HoriDeprit`](@ref), [`BlochFeshbach`](@ref).
 """
 struct FloquetMagnus{T<:Union{Real,Symbolics.Num}} <: Gauge
   t0::T
@@ -87,37 +98,19 @@ FloquetMagnus() = FloquetMagnus(0)
 """
     BrillouinWigner()
 
-Select the energy-independent Brillouin–Wigner (Bloch) gauge, defined by Bloch's intermediate
-normalization ``\\langle \\Omega \\rangle = 1`` for the wave operator
-``\\Omega(t) = e^{\\mathcal{K}(t)}``, equivalently ``\\langle e^{\\mathcal{K}} \\rangle = 1``.
+Select the energy-independent Brillouin–Wigner (Bloch) gauge
+``\\langle e^{\\mathcal{K}} \\rangle = 1``, fixing intermediate normalization
+``\\langle \\Omega \\rangle = 1`` for the wave operator ``\\Omega = e^{\\mathcal{K}}``.
 
-The effective generator is the Bloch effective generator ``\\mathcal{B}`` and the micromotion
-generator is ``\\mathcal{K}_{\\mathrm{BW}} = \\log \\Omega``. Both are independent of the
-drive's initial phase and share the quasienergy spectrum of [`VanVleck`](@ref) through the
-similarity ``\\mathcal{B} = N \\mathcal{G}_{\\mathrm{VV}} N^{-1}`` with
-``N = \\langle e^{\\mathcal{K}_{\\mathrm{VV}}} \\rangle``.
-
-Pass `BrillouinWigner()` inside [`BlochFeshbach`](@ref) or [`HoriDeprit`](@ref), or directly
-to [`floquet_expansion`](@ref) as shorthand for `HoriDeprit(BrillouinWigner())`. Both
-algorithms return the same retained coefficients. The construction is described in
-[Bloch/Feshbach projection](@ref bloch-feshbach-theory).
-
-# Caveats
-
-- Because ``\\mathcal{B}`` and ``\\log \\Omega`` are associative series rather than Lie series,
-  they do not preserve linked-cluster additivity.
-- For a Hamiltonian, the effective Hamiltonian ``H_{\\mathrm{BW}} = i\\mathcal{B}`` is
-  generally non-Hermitian starting at order ``\\omega_d^{-2}`` (it is ``S``-pseudo-Hermitian
-  with metric ``S = \\langle \\Omega^\\dagger \\Omega \\rangle``).
-- For a Liouvillian, ``\\mathcal{L}_{\\mathrm{BW}}`` is trace-annihilating and
-  Hermiticity-preserving at every order, and its zero eigenmode is directly the period-averaged
-  steady state, but it generally breaks GKSL form from order ``\\omega_d^{-2}`` even for a
-  purely unitary drive and differs from `hamiltonian_action(H_BW)`.
-
-# References
-
-The wave-operator formulation follows [Bloch1958](@cite) and its Floquet high-frequency
-expansion follows [Mikami2016Brillouin](@cite).
+The effective generator is the Bloch generator ``\\mathcal{B}`` [Bloch1958,
+Mikami2016Brillouin](@cite). For open systems it is trace-annihilating and
+Hermiticity-preserving at every order and its zero eigenmode is directly the period-averaged
+steady state ``\\langle \\rho_{\\mathrm{NESS}} \\rangle``. Because it is an associative series
+rather than a Lie series, it breaks linked-cluster additivity, Hermiticity (for Hamiltonians),
+and GKSL form (even for unitary Liouvillians) starting at order ``\\omega_d^{-2}``. Both
+[`BlochFeshbach`](@ref) and [`HoriDeprit`](@ref) return the same retained coefficients. See
+[Bloch/Feshbach projection](@ref bloch-feshbach-theory) and
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -136,49 +129,27 @@ julia> bw_hd = floquet_expansion(H, HoriDeprit(BrillouinWigner()), 3);
 julia> iszero(simplify(effective_generator(bw_bf) - effective_generator(bw_hd)))
 true
 ```
+
+See also [`DesCloizeaux`](@ref), [`Cayley`](@ref), [`VanVleck`](@ref), [`BlochFeshbach`](@ref).
 """
 struct BrillouinWigner <: Gauge end
 
 """
     DesCloizeaux()
 
-Select the des Cloizeaux gauge, defined by ``\\langle \\sinh \\mathcal{K} \\rangle = 0``,
-equivalently ``\\langle e^{\\mathcal{K}} \\rangle = \\langle e^{-\\mathcal{K}} \\rangle``.
-In terms of the Bloch wave operator ``\\Omega``, this selects the static factor
-``N = \\langle \\Omega^{-1} \\rangle^{1/2}``, giving micromotion
-``e^{\\mathcal{K}_{\\mathrm{dC}}} = \\Omega S_{\\mathrm{bi}}^{-1/2}`` and effective generator
+Select the des Cloizeaux gauge ``\\langle \\sinh \\mathcal{K} \\rangle = 0``, the polar
+Hermitianization of [`BrillouinWigner`](@ref) and its biorthogonal open-system generalization.
+
+In terms of the Bloch wave operator ``\\Omega``, this selects
+``S_{\\mathrm{bi}} = \\langle \\Omega^{-1} \\rangle^{-1}`` and
 ``\\mathcal{G}_{\\mathrm{dC}} = S_{\\mathrm{bi}}^{1/2} \\mathcal{B} S_{\\mathrm{bi}}^{-1/2}``
-with ``S_{\\mathrm{bi}} = \\langle \\Omega^{-1} \\rangle^{-1}``.
-
-For a Hamiltonian, ``S_{\\mathrm{bi}} = \\langle \\Omega^\\dagger \\Omega \\rangle`` is the
-overlap metric of the projected Floquet states, so `DesCloizeaux()` is des Cloizeaux's
-Hermitianization of [`BrillouinWigner`](@ref) (the polar orthonormalization that minimizes the
-chordal micromotion distance ``\\langle \\| e^{-i K(t)} - I \\|_{\\mathrm{HS}}^2 \\rangle``).
-For a Liouvillian, it is the trace-annihilating, Hermiticity-preserving biorthogonal
-generalization.
-
-`DesCloizeaux()` agrees identically with [`VanVleck`](@ref) through order ``\\omega_d^{-2}``
-and first differs at order ``\\omega_d^{-3}`` by
-``\\frac{1}{6}[\\langle (\\mathcal{K}_{\\mathrm{VV}}^{(1)})^3 \\rangle, \\mathcal{G}_0]``
-(or order ``\\omega_d^{-5}`` for purely monochromatic drives). Pass `DesCloizeaux()` inside
-[`BlochFeshbach`](@ref) or [`HoriDeprit`](@ref), or directly to [`floquet_expansion`](@ref)
-as shorthand for `HoriDeprit(DesCloizeaux())`. Both algorithms return the same retained
-coefficients.
-
-# Caveats
-
-- Because ``\\sinh \\mathcal{K}`` is nonlinear, `DesCloizeaux()` is an associative series
-  rather than a Lie series and breaks linked-cluster additivity starting at order
-  ``\\omega_d^{-3}``.
-- For a Liouvillian, it preserves trace annihilation and Hermiticity preservation at every
-  order, but can break GKSL form from order ``\\omega_d^{-3}`` onward even for a purely
-  unitary drive.
-
-# References
-
-The Hermitianized wave-operator construction follows [DesCloizeaux1960](@cite),
-[Kvaal2008](@cite), and [Bravyi2011](@cite). See also
-[Bloch/Feshbach projection](@ref bloch-feshbach-theory).
+[DesCloizeaux1960, Kvaal2008, Bravyi2011, Sternheim1972](@cite). It preserves Hermiticity
+(closed) and trace annihilation plus Hermiticity preservation (open), matches
+[`VanVleck`](@ref) through ``\\omega_d^{-2}``, and first splits at ``\\omega_d^{-3}``
+(``\\omega_d^{-5}`` for monochromatic drives) with cubic coefficient ``+1/6``, breaking
+linked-cluster additivity and (for open systems) GKSL form from that order onward. Both
+[`BlochFeshbach`](@ref) and [`HoriDeprit`](@ref) return the same retained coefficients. See
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -197,37 +168,25 @@ julia> dc_hd = floquet_expansion(H, HoriDeprit(DesCloizeaux()), 4);
 julia> iszero(simplify(effective_generator(dc_bf) - effective_generator(dc_hd)))
 true
 ```
+
+See also [`Cayley`](@ref), [`BrillouinWigner`](@ref), [`VanVleck`](@ref).
 """
 struct DesCloizeaux <: Gauge end
 
 """
     Cayley()
 
-Select the Cayley gauge, defined by ``\\langle 2 \\tanh(\\mathcal{K}/2) \\rangle = 0``.
-Writing ``\\mathcal{C}(t) = 2 \\tanh(\\mathcal{K}(t)/2) = 2(\\mathcal{M}(t) - 1)(\\mathcal{M}(t) + 1)^{-1}``,
-the micromotion map is the Cayley transform
-``\\mathcal{M}(t) = (1 + \\mathcal{C}(t)/2)(1 - \\mathcal{C}(t)/2)^{-1}`` with zero period
-average ``\\langle \\mathcal{C} \\rangle = 0``.
+Select the Cayley gauge ``\\langle 2 \\tanh(\\mathcal{K}/2) \\rangle = 0``, defining a rational
+Cayley-transform micromotion ``\\mathcal{M} = (1 + \\mathcal{C}/2)(1 - \\mathcal{C}/2)^{-1}``
+with ``\\langle \\mathcal{C} \\rangle = 0``.
 
-Because ``2 \\tanh(x/2)`` is real and odd, `Cayley()` preserves Hermiticity for Hamiltonians
-and trace annihilation plus Hermiticity preservation for Liouvillians at every order. It
-agrees identically with [`VanVleck`](@ref) through order ``\\omega_d^{-2}`` and first differs
-at order ``\\omega_d^{-3}`` by
-``-\\frac{1}{12}[\\langle (\\mathcal{K}_{\\mathrm{VV}}^{(1)})^3 \\rangle, \\mathcal{G}_0]``
-(or order ``\\omega_d^{-5}`` for purely monochromatic drives).
-
-Pass `Cayley()` inside [`BlochFeshbach`](@ref) or [`HoriDeprit`](@ref), or directly to
-[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(Cayley())`. Both algorithms return
-the same retained coefficients.
-
-# Caveats
-
-- Because ``2 \\tanh(\\mathcal{K}/2)`` is nonlinear, `Cayley()` is an associative series
-  rather than a Lie series and breaks linked-cluster additivity starting at order
-  ``\\omega_d^{-3}``.
-- For a Liouvillian, it preserves trace annihilation and Hermiticity preservation at every
-  order, but can break GKSL form from order ``\\omega_d^{-3}`` onward even for a purely
-  unitary drive.
+Because ``2\\tanh(x/2)`` is real and odd, `Cayley()` preserves Hermiticity (closed) and trace
+annihilation plus Hermiticity preservation (open), matches [`VanVleck`](@ref) through
+``\\omega_d^{-2}``, and first splits at ``\\omega_d^{-3}`` (``\\omega_d^{-5}`` for
+monochromatic drives) with cubic coefficient ``-1/12`` [Iserles2000, Iserles2001](@cite). Like
+[`DesCloizeaux`](@ref), it breaks linked-cluster additivity and (for open systems) GKSL form
+from that order onward. Both [`BlochFeshbach`](@ref) and [`HoriDeprit`](@ref) return the same
+retained coefficients. See [Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -246,39 +205,26 @@ julia> cy_hd = floquet_expansion(H, HoriDeprit(Cayley()), 4);
 julia> iszero(simplify(effective_generator(cy_bf) - effective_generator(cy_hd)))
 true
 ```
+
+See also [`DesCloizeaux`](@ref), [`VanVleck`](@ref), [`BrillouinWigner`](@ref).
 """
 struct Cayley <: Gauge end
 
 """
     ObservableGauge(observable) <: Gauge
 
-Select the observable-aligned Floquet gauge (generalized Rahav gauge) for a Hermitian
-`observable`. Starting from the [`VanVleck`](@ref) expansion, it applies a static similarity
-``\\mathcal{W} = e^{\\mathcal{S}}`` chosen order by order to eliminate the
-``\\operatorname{im}(\\operatorname{ad}_O)`` component of the time-averaged dressed observable
-``\\langle \\mathcal{D}(O) \\rangle - O`` in closed systems, or the full Heisenberg-picture
-defect ``\\langle \\mathcal{D}^\\dagger(O) \\rangle - O`` in open systems.
+Select the observable-aligned (generalized Rahav) gauge for a nonzero, non-scalar Hermitian
+`observable`.
 
-- For bounded or discrete closed-system observables (involutory operators such as Pauli
-  matrices, diagonal `NLevelSpace` operators, `SpinSpace` axis operators, `FockSpace` number
-  operators, and tensor-product combinations), the gauge enforces
-  ``[O, \\langle \\mathcal{D}(O) \\rangle] = 0`` cutoff-free to every retained order, removing
-  all eigenbasis tilt while keeping ``H_{\\mathrm{eff}}`` Hermitian.
-- For canonical `PhaseSpace` coordinates ``x`` or ``p``, ``\\operatorname{ad}_O`` is
-  surjective on polynomials, so the same principle enforces the exact Rahav condition
-  ``\\langle \\mathcal{D}(O) \\rangle = O`` to every retained order.
-- For open systems (`SuperOperator` or `Lindbladian`), a trace-preserving,
-  Hermiticity-preserving static superoperator ``\\mathcal{S}`` lifts finite-dimensional
-  shrinkage and enforces ``\\langle \\mathcal{D}^\\dagger(O) \\rangle = O`` directly on single-site
-  `PauliSpace`, `NLevelSpace`, `FockSpace` number, and `PhaseSpace` quadrature observables.
-
-Pass `ObservableGauge(O)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly
-to [`floquet_expansion`](@ref) as shorthand for `HoriDeprit(ObservableGauge(O))`. See
+Applying a static similarity order by order from [`VanVleck`](@ref) enforces exact
+``\\langle \\mathcal{D}(O) \\rangle = O`` on canonical `PhaseSpace` coordinates ``x`` or ``p``
+[Rahav2003, Rahav2003PRL, Grozdanov1988](@cite), minimal-distortion eigenbasis alignment
+``[O, \\langle \\mathcal{D}(O) \\rangle] = 0`` for bounded or discrete closed observables
+(involutory operators and semisimple gradings) while keeping ``H_{\\mathrm{eff}}`` Hermitian,
+and exact Heisenberg alignment ``\\langle \\mathcal{D}^\\dagger(O) \\rangle = O`` via a
+non-unitary TP/HP similarity on single-site open systems (which can leave the GKSL cone). Both
+[`HoriDeprit`](@ref) and [`BlochFeshbach`](@ref) return the same retained coefficients. See
 [Floquet gauges](@ref floquet-gauges-theory).
-
-# References
-
-The canonical-coordinate formulation is introduced in [Rahav2003](@cite).
 
 # Examples
 
@@ -294,6 +240,8 @@ julia> ex = floquet_expansion(H, ω, t, ObservableGauge(σz), 3);
 julia> ex isa FloquetExpansion{HoriDeprit{ObservableGauge}}
 true
 ```
+
+See also [`VanVleck`](@ref), [`CompositeGauge`](@ref).
 """
 struct ObservableGauge <: Gauge
   observable::SQA.QAdd
@@ -316,19 +264,17 @@ ObservableGauge(observable::OperatorExpression) = ObservableGauge(qadd(observabl
     BirkhoffNormalForm() <: Gauge
     BirkhoffNormalForm(grading) <: Gauge
 
-Select the Birkhoff–Gustavson normal-form gauge for a semisimple grading operator `grading`
-(defaulting to the unperturbed period-averaged Hamiltonian ``H_0``). Starting from the
-[`VanVleck`](@ref) expansion, it applies a static similarity order by order to eliminate all
-non-resonant terms in ``\\operatorname{im}(\\operatorname{ad}_{\\text{grading}})``, yielding an
-effective generator that commutes with `grading` to every retained order.
+Select the Birkhoff–Gustavson normal-form gauge for a semisimple `grading` operator (defaulting
+to the period-averaged Hamiltonian ``H_0``).
 
-Supported gradings are linear combinations of bosonic number operators (`FockSpace`), axis
-operators (`SpinSpace`, `PauliSpace`), and diagonal `NLevelSpace` operators, including tensor
-products. Resonant terms with vanishing ``H_0`` eigenvalue throw an `ArgumentError`.
-
-Pass `BirkhoffNormalForm(...)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or
-directly to [`floquet_expansion`](@ref) as shorthand for
-`HoriDeprit(BirkhoffNormalForm(...))`. See [Floquet gauges](@ref floquet-gauges-theory).
+Starting from [`VanVleck`](@ref), a static similarity removes all non-resonant terms in
+``\\operatorname{im}(\\operatorname{ad}_{\\text{grading}})`` cutoff-free, yielding
+``[Q, H_{\\mathrm{eff}}] = 0`` (and ``[\\operatorname{ad}_{-iQ}, \\mathcal{L}_{\\mathrm{eff}}] = 0``
+for open systems with purely coherent ``\\mathcal{L}_0``) [Gustavson1966, Murdock2003,
+Venkatraman2022, Xiao2025](@cite). Supported gradings are linear combinations of bosonic number
+operators, spin or Pauli axis operators, and diagonal `NLevelSpace` operators, including tensor
+products; vanishing ``H_0`` denominators throw an `ArgumentError` [Shillito2022](@cite). See
+[Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
 
@@ -344,6 +290,8 @@ julia> ex = floquet_expansion(H, ω, t, BirkhoffNormalForm(n), 3);
 julia> iszero(simplify(commutator(n, effective_generator(ex))))
 true
 ```
+
+See also [`BlockDiagonal`](@ref), [`CompositeGauge`](@ref), [`VanVleck`](@ref).
 """
 struct BirkhoffNormalForm{G<:Union{Nothing,SQA.QAdd}} <: Gauge
   grading::G
@@ -368,21 +316,17 @@ BirkhoffNormalForm(grading::SQA.QSym) = BirkhoffNormalForm(qadd(grading))
 """
     BlockDiagonal(projector) <: Gauge
 
-Select the block-diagonalizing static Floquet gauge for a nontrivial Hermitian projector `P`
+Select the block-diagonalizing Floquet gauge for a nontrivial Hermitian projector `P`
 (``P^2 = P``, ``P^\\dagger = P``).
 
-- For closed Hamiltonian drives with block-diagonal ``H_0`` and spectrally separated blocks
-  ``P H_0 P`` and ``Q H_0 Q`` (``Q = I - P``), it eliminates all ``P``–``Q`` couplings in the
-  effective Hamiltonian to every retained order (Floquet Schrieffer–Wolff block
-  diagonalization).
-- For open Lindblad / `SuperOperator` drives on finite-level spaces where ``P \\rho P`` is
-  invariant under ``\\mathcal{L}_0`` and spectrally separated from its fast complement
-  (such as spontaneous decay from ``Q`` into ``P``), it eliminates slow–fast couplings via the
-  exact Sylvester equation while preserving trace annihilation and Hermiticity (Floquet
-  adiabatic elimination).
-
-Pass `BlockDiagonal(P)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly to
-[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(BlockDiagonal(P))`. See
+For closed Hamiltonians with block-diagonal ``H_0`` and disjoint block spectra, it removes all
+``P``–``Q`` couplings (``Q = I - P``) while preserving Hermiticity (Floquet Schrieffer–Wolff
+[SchriefferWolff1966, Bravyi2011, Bukov2016, Wang2024Floquet, ArayaDay2025](@cite)). For
+finite-level open systems where ``P \\rho P`` is invariant under ``\\mathcal{L}_0`` and
+spectrally separated from its complement, it decouples the slow manifold via exact Sylvester
+equations while preserving TP/HP (Floquet adiabatic elimination [Kessler2012, Reiter2012,
+Macieszczak2016, Azouit2017](@cite)); higher-order open adiabatic elimination can leave the
+GKSL cone regardless of slow-manifold gauge [Tokieda2024](@cite). See
 [Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
@@ -401,6 +345,8 @@ julia> ex = floquet_expansion(H, ω, t, BlockDiagonal(P), 3);
 julia> iszero(simplify(P * effective_generator(ex) * Q))
 true
 ```
+
+See also [`BirkhoffNormalForm`](@ref), [`CompositeGauge`](@ref), [`GKSLNormalForm`](@ref).
 """
 struct BlockDiagonal <: Gauge
   projector::SQA.QAdd
@@ -423,11 +369,13 @@ BlockDiagonal(projector::OperatorExpression) = BlockDiagonal(qadd(projector))
 """
     CompositeGauge(outer::Gauge, inner::Gauge) <: Gauge
 
-Compose two gauges by computing the expansion in `inner` first and then applying the static
-transformation of `outer` (total static factor ``W = W_{\\mathrm{outer}} W_{\\mathrm{inner}}``).
+Compose two gauges by expanding in `inner` first and then applying the static similarity of
+`outer` (total static factor ``W = W_{\\mathrm{outer}} W_{\\mathrm{inner}}``).
 
 Supported outer gauges are static-similarity gauges such as [`ObservableGauge`](@ref),
-[`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), and nested `CompositeGauge` values. See
+[`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), and nested `CompositeGauge` values.
+Composition is non-commutative: `outer` holds strictly on the returned generator, while
+`inner`'s condition survives when their defining operators commute. See
 [Floquet gauges](@ref floquet-gauges-theory).
 
 # Examples
@@ -446,6 +394,8 @@ julia> ex = floquet_expansion(H, ω, t, CompositeGauge(ObservableGauge(O), Block
 julia> ex isa FloquetExpansion{HoriDeprit{CompositeGauge{ObservableGauge,BlockDiagonal}}}
 true
 ```
+
+See also [`BlockDiagonal`](@ref), [`BirkhoffNormalForm`](@ref), [`ObservableGauge`](@ref).
 """
 struct CompositeGauge{O<:Gauge,I<:Gauge} <: Gauge
   outer::O
@@ -455,6 +405,7 @@ end
 abstract type GaugeSeriesKind end
 struct LieSeriesGauge <: GaugeSeriesKind end
 struct AssociativeSeriesGauge <: GaugeSeriesKind end
+struct StaticSimilarityGauge <: GaugeSeriesKind end
 struct NonSeriesGauge <: GaugeSeriesKind end
 
 abstract type GaugeFunctionKind end
@@ -508,6 +459,10 @@ gauge_series_kind(::Cayley) = AssociativeSeriesGauge()
 gauge_function_kind(::Cayley) = NonlinearGaugeFunction()
 gauge_f_coeff(::Cayley, p::Int) = cayley_f_coeff(p)
 gauge_g_coeff(::Cayley, p::Int) = (-1 // 2)^(p - 1)
+
+function gauge_series_kind(::Union{ObservableGauge,BirkhoffNormalForm,BlockDiagonal})
+  return StaticSimilarityGauge()
+end
 
 """
     GKSLNormalForm(; negative=(), assumptions=())
@@ -666,6 +621,9 @@ struct BlochFeshbach{G<:Gauge} <: ExpansionAlgorithm
 end
 
 BlochFeshbach() = BlochFeshbach(VanVleck())
+
+with_gauge(::HoriDeprit, gauge::Gauge) = HoriDeprit(gauge)
+with_gauge(::BlochFeshbach, gauge::Gauge) = BlochFeshbach(gauge)
 
 function apply_gauge_functional(G::PeriodicGenerator{T}, gauge::Gauge) where {T}
   t0 = gauge_time_origin(gauge)

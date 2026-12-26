@@ -1,36 +1,6 @@
-const BirkhoffAlgorithm = Union{
-  HoriDeprit{<:BirkhoffNormalForm},BlochFeshbach{<:BirkhoffNormalForm}
-}
-const BlockDiagonalAlgorithm = Union{HoriDeprit{BlockDiagonal},BlochFeshbach{BlockDiagonal}}
 const CompositeAlgorithm = Union{
   HoriDeprit{<:CompositeGauge},BlochFeshbach{<:CompositeGauge}
 }
-
-with_gauge(::HoriDeprit, gauge::Gauge) = HoriDeprit(gauge)
-with_gauge(::BlochFeshbach, gauge::Gauge) = BlochFeshbach(gauge)
-
-function ad_static_residual(S::Vector{T}, E::Vector{T}, phase, n::Int) where {T}
-  residual = E[n + 1]
-  n == 1 && return residual
-  prev = T[E[j] for j in 1:(n + 1)]
-  for p in 1:n
-    next = T[zero(E[1]) for _ in 1:(n + 1)]
-    for m in p:n
-      acc = zero(E[1])
-      for k in 1:min(m - p + 1, n - 1)
-        iszero(S[k]) && continue
-        iszero(prev[m - k + 1]) && continue
-        acc = acc + SQA.commutator(S[k], prev[m - k + 1])
-      end
-      next[m + 1] = SQA.simplify(acc)
-    end
-    if !iszero(next[n + 1])
-      residual = residual + (phase^p * (1 // factorial(p))) * next[n + 1]
-    end
-    prev = next
-  end
-  return SQA.simplify(residual)
-end
 
 function compatible_gradings(
   h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
@@ -41,63 +11,6 @@ function compatible_gradings(
     (hg.kind == qg.kind && hg.axis == qg.axis) || return false
   end
   return true
-end
-
-function op_dual_eigen_branches(
-  op::SQA.Op, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
-)
-  s = only(SQA.acts_on(op))
-  hg = get(h0_sites, s, nothing)
-  qg = get(q_sites, s, nothing)
-  if isnothing(hg) && isnothing(qg)
-    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
-  end
-  ref = isnothing(hg) ? qg : hg
-  if ref.kind == GRADING_BOSON
-    sign = SQA.is_create(op) ? 1 : -1
-    eh = isnothing(hg) ? zero(SQA.CNum) : sign * hg.weight
-    eq = isnothing(qg) ? zero(SQA.CNum) : sign * qg.weight
-    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
-  elseif ref.kind == GRADING_LEVEL
-    i, j = SQA.transition_levels(op)
-    eh = isnothing(hg) ? zero(SQA.CNum) : hg.eigenvalues[i] - hg.eigenvalues[j]
-    eq = isnothing(qg) ? zero(SQA.CNum) : qg.eigenvalues[i] - qg.eigenvalues[j]
-    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
-  end
-  op_axis = SQA.operator_axis(op)
-  if op_axis == ref.axis
-    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
-  end
-  a1, _ = cyclic_axes(ref.axis)
-  plus_op, minus_op = ladder_pair(ref)
-  mult = ref.kind == GRADING_PAULI ? 2 : 1
-  step_h = isnothing(hg) ? zero(SQA.CNum) : mult * hg.weight
-  step_q = isnothing(qg) ? zero(SQA.CNum) : mult * qg.weight
-  if op_axis == a1
-    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[
-      (plus_op, step_h, step_q), (minus_op, -step_h, -step_q)
-    ]
-  end
-  return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[
-    (-im * plus_op, step_h, step_q), (im * minus_op, -step_h, -step_q)
-  ]
-end
-
-function term_dual_branches(
-  term::SQA.QTerm, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
-)
-  branches = Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(
-    one(SQA.QAdd), zero(SQA.CNum), zero(SQA.CNum)
-  )]
-  for op in term.ops
-    op_branches = op_dual_eigen_branches(op, h0_sites, q_sites)
-    next_branches = Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[]
-    for (acc_op, acc_h, acc_q) in branches, (f_op, fh, fq) in op_branches
-      push!(next_branches, (acc_op * f_op, acc_h + fh, acc_q + fq))
-    end
-    branches = next_branches
-  end
-  return branches
 end
 
 function solve_birkhoff_closed(
@@ -177,26 +90,29 @@ function apply_static_gauge(
   },
   final_algorithm::ExpansionAlgorithm,
 )
-  generator = base.generator
   ord = base.order
-  provenance = getfield(base, :provenance)
   base_eff = getfield(base, :effective_components)
-  base_kick = getfield(base, :micromotion_components)
   h0_sites, q_sites = birkhoff_gradings(base_eff[1], gauge.grading)
   ord == 1 && return FloquetExpansion(
-    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
+    base.generator,
+    getfield(base, :micromotion_components),
+    base_eff,
+    final_algorithm,
+    ord,
+    Uncompleted(),
+    getfield(base, :provenance),
   )
 
-  S = SQA.QAdd[zero(SQA.QAdd) for _ in 1:(ord - 1)]
-  for n in 1:(ord - 1)
-    residual = ad_static_residual(S, base_eff, im, n)
-    S[n] = solve_birkhoff_closed(h0_sites, q_sites, residual)
-  end
-  eff = series_ad_transform(S, base_eff, im, ord)
-  kick = transform_micromotion(base_kick, S, -im, generator.wd)
-  return FloquetExpansion(
-    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+  S, eff = solve_static_series(
+    residual -> solve_birkhoff_closed(h0_sites, q_sites, residual),
+    SQA.commutator,
+    SQA.simplify,
+    base_eff,
+    zero(SQA.QAdd),
+    im,
+    ord,
   )
+  return finalize_static_gauge(base, S, eff, final_algorithm)
 end
 
 function apply_static_gauge(
@@ -210,11 +126,8 @@ function apply_static_gauge(
   },
   final_algorithm::ExpansionAlgorithm,
 )
-  generator = base.generator
   ord = base.order
-  provenance = getfield(base, :provenance)
   base_eff = getfield(base, :effective_components)
-  base_kick = getfield(base, :micromotion_components)
   H0 = try
     SQA.hamiltonian(SQA.Lindbladian(base_eff[1], SQA.JumpBasis()))
   catch
@@ -226,19 +139,25 @@ function apply_static_gauge(
   end
   h0_sites, q_sites = birkhoff_gradings(H0, gauge.grading)
   ord == 1 && return FloquetExpansion(
-    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
+    base.generator,
+    getfield(base, :micromotion_components),
+    base_eff,
+    final_algorithm,
+    ord,
+    Uncompleted(),
+    getfield(base, :provenance),
   )
 
-  S = SQA.SuperOperator[zero(SQA.SuperOperator) for _ in 1:(ord - 1)]
-  for n in 1:(ord - 1)
-    residual = ad_static_residual(S, base_eff, -1, n)
-    S[n] = solve_birkhoff_open(h0_sites, q_sites, residual)
-  end
-  eff = series_ad_transform(S, base_eff, -1, ord)
-  kick = transform_micromotion(base_kick, S, 1, generator.wd)
-  return FloquetExpansion(
-    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+  S, eff = solve_static_series(
+    residual -> solve_birkhoff_open(h0_sites, q_sites, residual),
+    SQA.commutator,
+    SQA.simplify,
+    base_eff,
+    zero(SQA.SuperOperator),
+    -1,
+    ord,
   )
+  return finalize_static_gauge(base, S, eff, final_algorithm)
 end
 
 function level_operator_matrix(
@@ -362,19 +281,27 @@ function sylvester_matrix(A::Matrix{T}, B::Matrix{T}) where {T}
   return M
 end
 
-function solve_sylvester_exact(A::Matrix{T}, B::Matrix{T}, C::Matrix{T}) where {T}
-  M = sylvester_matrix(A, B)
-  rhs = vec(C)
-  sol = try
-    exact_solve(M, rhs)
+exact_commutator(A::Matrix{T}, B::Matrix{T}) where {T} = exact_mul(A, B) - exact_mul(B, A)
+
+function invert_sylvester_exact(M::Matrix{T}, message::String) where {T}
+  n = size(M, 1)
+  return try
+    exact_solve(M, Matrix{T}(LinearAlgebra.I, n, n))
   catch
-    throw(
-      ArgumentError(
-        "BlockDiagonal Sylvester equation is singular: P and Q blocks share an eigenvalue"
-      ),
-    )
+    throw(ArgumentError(message))
   end
-  return reshape(sol, size(A, 1), size(B, 1))
+end
+
+function solve_precomputed_sylvester(
+  M::Matrix{T}, rhs::Matrix{T}, message::String
+) where {T}
+  all(iszero, rhs) && return exact_zeros(T, size(rhs, 1), size(rhs, 2))
+  sol = try
+    exact_solve(M, vec(rhs))
+  catch
+    throw(ArgumentError(message))
+  end
+  return reshape(sol, size(rhs, 1), size(rhs, 2))
 end
 
 function level_qadd_matrix(lowering::SQALowering{T,R}, q::SQA.QAdd, d::Int) where {T,R}
@@ -385,9 +312,9 @@ function level_qadd_matrix(lowering::SQALowering{T,R}, q::SQA.QAdd, d::Int) wher
     scalar = lower_coefficient(lowering, c)
     iszero(scalar) && continue
     prod_mat = Id
-    for op in term.ops
+    for (idx, op) in enumerate(term.ops)
       op_mat = level_operator_matrix(algebra, lower_operator(lowering, op), d)
-      prod_mat = exact_mul(prod_mat, op_mat)
+      prod_mat = idx == 1 ? op_mat : exact_mul(prod_mat, op_mat)
     end
     M .+= scalar .* prod_mat
   end
@@ -415,7 +342,8 @@ function solve_block_diagonal_closed_sylvester(
   P_mat = level_qadd_matrix(lowering, P, d)
   Id = Matrix{T}(LinearAlgebra.I, d, d)
   Q_mat = Id - P_mat
-  H0_mat = level_qadd_matrix(lowering, base_eff[1], d)
+  E_mats = Matrix{T}[level_qadd_matrix(lowering, E, d) for E in base_eff]
+  H0_mat = E_mats[1]
   U_P, U_P_pinv = projector_basis(P_mat)
   U_Q, U_Q_pinv = projector_basis(Q_mat)
   H_PP = exact_mul(exact_mul(U_P_pinv, H0_mat), U_P)
@@ -423,31 +351,44 @@ function solve_block_diagonal_closed_sylvester(
   M_syl = sylvester_matrix(H_PP, H_QQ)
   rP = size(U_P, 2)
   rQ = size(U_Q, 2)
+  msg = "BlockDiagonal Sylvester equation is singular: P and Q blocks share an eigenvalue"
+  M_syl_inv = Ref{Union{Nothing,Matrix{T}}}(nothing)
+  zero_mat = exact_zeros(T, d, d)
+
+  S_mats, eff_mats = solve_static_series(
+    R_mat -> begin
+      R_PQ = exact_mul(exact_mul(U_P_pinv, R_mat), U_Q)
+      all(iszero, R_PQ) && return zero_mat
+      rhs = (-T(im)) .* R_PQ
+      X_PQ = if ord <= 2
+        solve_precomputed_sylvester(M_syl, rhs, msg)
+      else
+        inv_mat = M_syl_inv[]
+        if isnothing(inv_mat)
+          inv_mat = invert_sylvester_exact(M_syl, msg)
+          M_syl_inv[] = inv_mat
+        end
+        reshape(exact_mul(inv_mat, reshape(rhs, :, 1)), rP, rQ)
+      end
+      S_PQ = exact_mul(exact_mul(U_P, X_PQ), U_Q_pinv)
+      S_PQ + Matrix{T}(S_PQ')
+    end,
+    exact_commutator,
+    identity,
+    E_mats,
+    zero_mat,
+    T(im),
+    ord,
+  )
   units = level_unit_operators(lowering)
   coeffs = ExactCoefficients()
-
-  S = SQA.QAdd[zero(SQA.QAdd) for _ in 1:(ord - 1)]
-  for n in 1:(ord - 1)
-    residual = ad_static_residual(S, base_eff, im, n)
-    R_mat = level_qadd_matrix(lowering, residual, d)
-    R_PQ = exact_mul(exact_mul(U_P_pinv, R_mat), U_Q)
-    all(iszero, R_PQ) && continue
-    rhs = vec((-T(im)) .* R_PQ)
-    sol = try
-      exact_solve(M_syl, rhs)
-    catch
-      throw(
-        ArgumentError(
-          "BlockDiagonal Sylvester equation is singular: P and Q blocks share an eigenvalue",
-        ),
-      )
-    end
-    X_PQ = reshape(sol, rP, rQ)
-    S_PQ = exact_mul(exact_mul(U_P, X_PQ), U_Q_pinv)
-    S_mat = S_PQ + Matrix{T}(S_PQ')
-    S[n] = lift_level_matrix(units, S_mat, coeffs)
+  S = SQA.QAdd[lift_level_matrix(units, M, coeffs) for M in S_mats]
+  eff = if all(iszero, S)
+    copy(base_eff)
+  else
+    SQA.QAdd[lift_level_matrix(units, M, coeffs) for M in eff_mats]
   end
-  return S
+  return S, eff
 end
 
 function apply_static_gauge(
@@ -463,9 +404,7 @@ function apply_static_gauge(
 )
   generator = base.generator
   ord = base.order
-  provenance = getfield(base, :provenance)
   base_eff = getfield(base, :effective_components)
-  base_kick = getfield(base, :micromotion_components)
   P = gauge.projector
   Q = SQA.simplify(one(SQA.QAdd) - P)
   H0 = base_eff[1]
@@ -475,38 +414,45 @@ function apply_static_gauge(
     ),
   )
   ord == 1 && return FloquetExpansion(
-    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
+    generator,
+    getfield(base, :micromotion_components),
+    base_eff,
+    final_algorithm,
+    ord,
+    Uncompleted(),
+    getfield(base, :provenance),
   )
 
   h0_solver = try_semisimple_grading_solver(H0)
-  S = if !isnothing(h0_solver)
-    out = SQA.QAdd[zero(SQA.QAdd) for _ in 1:(ord - 1)]
-    for n in 1:(ord - 1)
-      residual = ad_static_residual(out, base_eff, im, n)
-      R_off = SQA.simplify(P * residual * Q + Q * residual * P)
-      iszero(R_off) && continue
-      Sn = zero(SQA.QAdd)
-      for (term, c) in R_off
-        for (op_part, eh, _) in term_dual_branches(term, h0_solver.sites, h0_solver.sites)
-          cnum_iszero(eh) && throw(
-            ArgumentError(
-              "BlockDiagonal encountered degenerate eigenvalues between P and Q blocks on $op_part",
-            ),
-          )
-          Sn = Sn + exact_div(-im * c, eh) * op_part
+  S, eff = if !isnothing(h0_solver)
+    solve_static_series(
+      residual -> begin
+        R_off = SQA.simplify(P * residual * Q + Q * residual * P)
+        iszero(R_off) && return zero(SQA.QAdd)
+        Sn = zero(SQA.QAdd)
+        for (term, c) in R_off
+          for (op_part, eh, _) in term_dual_branches(term, h0_solver.sites, h0_solver.sites)
+            cnum_iszero(eh) && throw(
+              ArgumentError(
+                "BlockDiagonal encountered degenerate eigenvalues between P and Q blocks on $op_part",
+              ),
+            )
+            Sn = Sn + exact_div(-im * c, eh) * op_part
+          end
         end
-      end
-      out[n] = SQA.simplify(P * Sn * Q + Q * Sn * P)
-    end
-    out
+        SQA.simplify(P * Sn * Q + Q * Sn * P)
+      end,
+      SQA.commutator,
+      SQA.simplify,
+      base_eff,
+      zero(SQA.QAdd),
+      im,
+      ord,
+    )
   else
     solve_block_diagonal_closed_sylvester(generator, P, base_eff, ord)
   end
-  eff = series_ad_transform(S, base_eff, im, ord)
-  kick = transform_micromotion(base_kick, S, -im, generator.wd)
-  return FloquetExpansion(
-    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
-  )
+  return finalize_static_gauge(base, S, eff, final_algorithm)
 end
 
 function apply_static_gauge(
@@ -522,9 +468,7 @@ function apply_static_gauge(
 )
   generator = base.generator
   ord = base.order
-  provenance = getfield(base, :provenance)
   base_eff = getfield(base, :effective_components)
-  base_kick = getfield(base, :micromotion_components)
   P = gauge.projector
 
   T = Complex{Rational{BigInt}}
@@ -546,16 +490,24 @@ function apply_static_gauge(
   add_kron!(Pi_P, one(T), Matrix{T}(transpose(P_mat)), P_mat)
   Id = Matrix{T}(LinearAlgebra.I, D, D)
   Pi_Q = Id - Pi_P
-  L0_mat = level_superoperator_matrix(
-    lowering.algebra, lower_liouvillian(lowering, base_eff[1]), d
-  )
+  E_mats = Matrix{T}[
+    level_superoperator_matrix(lowering.algebra, lower_liouvillian(lowering, E), d) for
+    E in base_eff
+  ]
+  L0_mat = E_mats[1]
   all(iszero, exact_mul(exact_mul(Pi_Q, L0_mat), Pi_P)) || throw(
     ArgumentError(
       "open-system BlockDiagonal requires the P subspace (P rho P) to be invariant under L_0",
     ),
   )
   ord == 1 && return FloquetExpansion(
-    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
+    generator,
+    getfield(base, :micromotion_components),
+    base_eff,
+    final_algorithm,
+    ord,
+    Uncompleted(),
+    getfield(base, :provenance),
   )
 
   U_P, U_P_pinv = projector_basis(Pi_P)
@@ -563,76 +515,70 @@ function apply_static_gauge(
   L_PP = exact_mul(exact_mul(U_P_pinv, L0_mat), U_P)
   L_PQ = exact_mul(exact_mul(U_P_pinv, L0_mat), U_Q)
   L_QQ = exact_mul(exact_mul(U_Q_pinv, L0_mat), U_Q)
+  M_sf = sylvester_matrix(L_PP, L_QQ)
+  r_slow = size(U_P, 2)
+  r_fast = size(U_Q, 2)
+  msg = "open-system BlockDiagonal Sylvester equation is singular: slow and fast spectra overlap"
+  M_sf_inv = Ref{Union{Nothing,Matrix{T}}}(nothing)
+  get_sf_inv() = begin
+    inv_mat = M_sf_inv[]
+    if isnothing(inv_mat)
+      inv_mat = invert_sylvester_exact(M_sf, msg)
+      M_sf_inv[] = inv_mat
+    end
+    inv_mat
+  end
   X0 = if all(iszero, L_PQ)
-    exact_zeros(T, size(U_P, 2), size(U_Q, 2))
+    exact_zeros(T, r_slow, r_fast)
   else
-    solve_sylvester_exact(L_PP, L_QQ, L_PQ)
+    reshape(exact_mul(get_sf_inv(), reshape(L_PQ, :, 1)), r_slow, r_fast)
   end
 
   V_slow = U_P
   W_slow = U_P_pinv + exact_mul(X0, U_Q_pinv)
   V_fast = U_Q - exact_mul(U_P, X0)
   W_fast = U_Q_pinv
+  zero_mat = exact_zeros(T, D, D)
 
-  M_sf = sylvester_matrix(L_PP, L_QQ)
-  M_fs = sylvester_matrix(L_QQ, L_PP)
-  r_slow = size(V_slow, 2)
-  r_fast = size(V_fast, 2)
-  units = level_unit_operators(lowering)
-  coeffs = ExactCoefficients()
-
-  S = SQA.SuperOperator[zero(SQA.SuperOperator) for _ in 1:(ord - 1)]
-  for n in 1:(ord - 1)
-    residual = ad_static_residual(S, base_eff, -1, n)
-    R_mat = level_superoperator_matrix(
-      lowering.algebra, lower_liouvillian(lowering, residual), d
-    )
-    R_sf = exact_mul(exact_mul(W_slow, R_mat), V_fast)
-    R_fs = exact_mul(exact_mul(W_fast, R_mat), V_slow)
-    S_sf = if all(iszero, R_sf)
-      exact_zeros(T, r_slow, r_fast)
-    else
-      reshape(
-        try
-          exact_solve(M_sf, vec(-R_sf))
-        catch
-          throw(
-            ArgumentError(
-              "open-system BlockDiagonal Sylvester equation is singular: slow and fast spectra overlap",
-            ),
-          )
-        end,
-        r_slow,
-        r_fast,
-      )
-    end
-    S_fs = if all(iszero, R_fs)
-      exact_zeros(T, r_fast, r_slow)
-    else
-      reshape(
-        try
-          exact_solve(M_fs, vec(-R_fs))
-        catch
-          throw(
-            ArgumentError(
-              "open-system BlockDiagonal Sylvester equation is singular: slow and fast spectra overlap",
-            ),
-          )
-        end,
-        r_fast,
-        r_slow,
-      )
-    end
-    S_mat =
+  S_mats, eff_mats = solve_static_series(
+    R_mat -> begin
+      R_sf = exact_mul(exact_mul(W_slow, R_mat), V_fast)
+      R_fs = exact_mul(exact_mul(W_fast, R_mat), V_slow)
+      S_sf = if all(iszero, R_sf)
+        exact_zeros(T, r_slow, r_fast)
+      else
+        reshape(exact_mul(get_sf_inv(), reshape(-R_sf, :, 1)), r_slow, r_fast)
+      end
+      S_fs = if all(iszero, R_fs)
+        exact_zeros(T, r_fast, r_slow)
+      else
+        inv_T = Matrix{T}(transpose(get_sf_inv()))
+        rhs_T = Matrix{T}(transpose(R_fs))
+        Matrix{T}(
+          transpose(reshape(exact_mul(inv_T, reshape(rhs_T, :, 1)), r_slow, r_fast))
+        )
+      end
       exact_mul(exact_mul(V_slow, S_sf), W_fast) +
       exact_mul(exact_mul(V_fast, S_fs), W_slow)
-    S[n] = lift_level_superoperator_matrix(units, S_mat, d, coeffs)
-  end
-  eff = series_ad_transform(S, base_eff, -1, ord)
-  kick = transform_micromotion(base_kick, S, 1, generator.wd)
-  return FloquetExpansion(
-    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+    end,
+    exact_commutator,
+    identity,
+    E_mats,
+    zero_mat,
+    -one(T),
+    ord,
   )
+  units = level_unit_operators(lowering)
+  coeffs = ExactCoefficients()
+  S = SQA.SuperOperator[
+    lift_level_superoperator_matrix(units, M, d, coeffs) for M in S_mats
+  ]
+  eff = if all(iszero, S)
+    copy(base_eff)
+  else
+    SQA.SuperOperator[lift_level_superoperator_matrix(units, M, d, coeffs) for M in eff_mats]
+  end
+  return finalize_static_gauge(base, S, eff, final_algorithm)
 end
 
 function apply_static_gauge(
@@ -648,26 +594,6 @@ function apply_static_gauge(gauge::Gauge, ::FloquetExpansion, ::ExpansionAlgorit
       "$(typeof(gauge)) cannot be used as the outer static gauge in CompositeGauge"
     ),
   )
-end
-
-function floquet_expansion_impl(
-  generator::PeriodicGenerator{T}, algorithm::A, order::Int, provenance::R
-) where {T<:GeneratorComponent,A<:BirkhoffAlgorithm,R<:FloquetProvenance}
-  order >= 1 || throw(ArgumentError("order must be >= 1"))
-  vv = floquet_expansion_impl(
-    generator, with_van_vleck_series(algorithm), order, provenance
-  )
-  return apply_static_gauge(algorithm.gauge, vv, algorithm)
-end
-
-function floquet_expansion_impl(
-  generator::PeriodicGenerator{T}, algorithm::A, order::Int, provenance::R
-) where {T<:GeneratorComponent,A<:BlockDiagonalAlgorithm,R<:FloquetProvenance}
-  order >= 1 || throw(ArgumentError("order must be >= 1"))
-  vv = floquet_expansion_impl(
-    generator, with_van_vleck_series(algorithm), order, provenance
-  )
-  return apply_static_gauge(algorithm.gauge, vv, algorithm)
 end
 
 function floquet_expansion_impl(

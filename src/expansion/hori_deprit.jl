@@ -78,14 +78,21 @@ function micromotion_step_state(::NonlinearGaugeFunction, gauge::Gauge, ::Type{P
   return NonlinearMicromotionStep(gauge, Dict{Tuple{Int,Int},P}())
 end
 
+function needs_micromotion_power(gauge::Gauge, p::Int, m::Int, max_m::Int)
+  for q in p:(p + max_m - m)
+    iszero(gauge_f_coeff(gauge, q)) || return true
+  end
+  return false
+end
+
 function solve_micromotion_order(
-  resolvent::P, state::LinearMicromotionStep, ::Vector{P}, ::Int
+  resolvent::P, state::LinearMicromotionStep, ::Vector{P}, ::Int, ::Int
 ) where {P<:PeriodicGenerator}
   return SQA.simplify(antiderivative(remove_average(resolvent), state.gauge))
 end
 
 function solve_micromotion_order(
-  resolvent::P, state::NonlinearMicromotionStep{G,P}, K::Vector{P}, m::Int
+  resolvent::P, state::NonlinearMicromotionStep{G,P}, K::Vector{P}, m::Int, max_m::Int
 ) where {G<:Gauge,P<:PeriodicGenerator}
   gauge = state.gauge
   oscillatory = antiderivative(remove_average(resolvent), VanVleck())
@@ -93,18 +100,19 @@ function solve_micromotion_order(
   constant = -apply_gauge_functional(oscillatory, gauge)
   powers = state.powers
   for p in 2:m
+    needs_micromotion_power(gauge, p, m, max_m) || continue
     power_pm = zero(resolvent)
     for k in 1:(m - p + 1)
       power_pm = power_pm + periodic_product(K[k], powers[(p - 1, m - k)])
     end
     power_pm = SQA.simplify(power_pm)
-    powers[(p, m)] = power_pm
+    m < max_m && (powers[(p, m)] = power_pm)
     weight = gauge_f_coeff(gauge, p)
     iszero(weight) && continue
     constant = constant - (phase^(p - 1) * weight) * apply_gauge_functional(power_pm, gauge)
   end
   next_micromotion = SQA.simplify(oscillatory + constant)
-  powers[(1, m)] = next_micromotion
+  m < max_m && (powers[(1, m)] = next_micromotion)
   return next_micromotion
 end
 
@@ -143,7 +151,7 @@ function lie_transform_expansion(
     push!(effective, effective_n)
 
     if n < order - 1
-      next_micromotion = solve_micromotion_order(resolvent, step_state, K, n + 1)
+      next_micromotion = solve_micromotion_order(resolvent, step_state, K, n + 1, order - 1)
       push!(K, next_micromotion)
       push!(Kdot, derivative(next_micromotion))
     end
