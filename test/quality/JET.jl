@@ -34,6 +34,12 @@ end
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     generator, BlochFeshbach(FloquetMagnus(t0_bf)), 2
   )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BrillouinWigner(), 3
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BlochFeshbach(BrillouinWigner()), 3
+  )
 
   liouvillian_generator = PeriodicGenerator(
     Dict(

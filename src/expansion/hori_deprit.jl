@@ -59,9 +59,49 @@ function assemble_resolvent(
   return result
 end
 
+struct LinearMicromotionStep{G<:LieTransformGauge}
+  gauge::G
+end
+
+struct BrillouinWignerMicromotionStep{P}
+  powers::Dict{Tuple{Int,Int},P}
+end
+
+micromotion_step_state(gauge::LieTransformGauge, ::Type) = LinearMicromotionStep(gauge)
+function micromotion_step_state(::BrillouinWigner, ::Type{P}) where {P}
+  return BrillouinWignerMicromotionStep(Dict{Tuple{Int,Int},P}())
+end
+
+function solve_micromotion_order(
+  resolvent::P, state::LinearMicromotionStep, ::Vector{P}, ::Int
+) where {P<:PeriodicGenerator}
+  return SQA.simplify(antiderivative(remove_average(resolvent), state.gauge))
+end
+
+function solve_micromotion_order(
+  resolvent::P, state::BrillouinWignerMicromotionStep{P}, K::Vector{P}, m::Int
+) where {P<:PeriodicGenerator}
+  oscillatory = antiderivative(remove_average(resolvent), VanVleck())
+  phase = generator_phase(resolvent)
+  constant = zero(time_average(resolvent))
+  powers = state.powers
+  for p in 2:m
+    power_pm = zero(resolvent)
+    for k in 1:(m - p + 1)
+      power_pm = power_pm + periodic_product(K[k], powers[(p - 1, m - k)])
+    end
+    power_pm = SQA.simplify(power_pm)
+    powers[(p, m)] = power_pm
+    constant = constant - (phase^(p - 1) * (1 // factorial(p))) * time_average(power_pm)
+  end
+  next_micromotion = SQA.simplify(oscillatory + constant)
+  powers[(1, m)] = next_micromotion
+  return next_micromotion
+end
+
 function lie_transform_expansion(
-  generator::P, algorithm::HoriDeprit{<:LieTransformGauge}, order::Int, provenance::R
-) where {P<:PeriodicGenerator,R<:FloquetProvenance}
+  generator::P, algorithm::HoriDeprit{G}, order::Int, provenance::R
+) where {G<:SeriesGauge,P<:PeriodicGenerator,R<:FloquetProvenance}
   nodes = (order * (order + 1)) ÷ 2
   dressed_generator = [zero(generator) for _ in 1:nodes]
   dressed_micromotion_derivative = [zero(generator) for _ in 1:nodes]
@@ -70,6 +110,7 @@ function lie_transform_expansion(
   Kdot = generator_type[]
   E = typeof(time_average(generator))
   effective = E[]
+  step_state = micromotion_step_state(algorithm.gauge, generator_type)
 
   for n in 0:(order - 1)
     dressed_generator[triindex(n, 0)] = n == 0 ? generator : zero(generator)
@@ -93,9 +134,7 @@ function lie_transform_expansion(
     push!(effective, effective_n)
 
     if n < order - 1
-      next_micromotion = SQA.simplify(
-        antiderivative(remove_average(resolvent), algorithm.gauge)
-      )
+      next_micromotion = solve_micromotion_order(resolvent, step_state, K, n + 1)
       push!(K, next_micromotion)
       push!(Kdot, derivative(next_micromotion))
     end

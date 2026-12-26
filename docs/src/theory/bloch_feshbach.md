@@ -189,7 +189,14 @@ the drive contains.
 
 For a Liouvillian, ``\mathcal{G}=\mathcal{L}``, and every step above is algebraic: ``\Omega``,
 ``N``, and ``\Lambda`` are general maps, and ``N^{-1}\mathcal{B}N`` is a similarity rather than a
-unitary rotation. The split into the zero sector and the rest is then a projection-operator
+unitary rotation. The Bloch effective Liouvillian ``\mathcal{B}`` itself (selected by the
+Brillouin--Wigner gauge ``\langle e^{\mathcal{K}} \rangle = 1``) is trace-annihilating and
+Hermiticity-preserving at every order, and its zero eigenmode is directly the period-averaged
+steady state ``\langle \rho_{\mathrm{NESS}}(t) \rangle``. However, because period-averaging
+unitary micromotion contracts the state space anisotropically, ``\mathcal{B}^{(2)}`` acquires
+indefinite two-sided terms and breaks GKSL form even for a purely unitary drive with zero
+dissipation (and differs from the coherent action of the Hilbert-space Brillouin--Wigner
+Hamiltonian). The split into the zero sector and the rest is then a projection-operator
 technique in the sense of Nakajima and Zwanzig, with the period average as the relevant part, and
 Feshbach's energy-dependent term is the Laplace transform of their memory kernel
 [Nakajima1958, Zwanzig1960](@cite). Projecting the assembled Liouvillian discards the factorization
