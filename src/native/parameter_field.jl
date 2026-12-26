@@ -25,6 +25,8 @@ Base.promote_rule(::Type{ParameterScalar}, ::Type{<:Rational}) = ParameterScalar
 
 Base.zero(::Type{ParameterScalar}) = ParameterScalar(0)
 Base.one(::Type{ParameterScalar}) = ParameterScalar(1)
+Base.zero(a::ParameterScalar) = ParameterScalar(zero(Nemo.parent(a.value)))
+Base.one(a::ParameterScalar) = ParameterScalar(one(Nemo.parent(a.value)))
 
 function Base.:+(a::ParameterScalar, b::ParameterScalar)
   iszero(a) && return b
@@ -68,7 +70,7 @@ function is_constant_fraction(a::ParameterScalar)
   return Nemo.is_constant(numerator(a.value)) && Nemo.is_constant(denominator(a.value))
 end
 
-function exact_bit_height(a::ParameterScalar)
+function ExactSpectrahedra.exact_bit_height(a::ParameterScalar)
   return length(numerator(a.value)) + length(denominator(a.value))
 end
 
@@ -80,7 +82,7 @@ function poly_abs_majorant(p::Nemo.QQMPolyRingElem)
   return Nemo.finish(ctx)
 end
 
-function exact_scalar_majorant(a::ParameterScalar)
+function ExactSpectrahedra.exact_scalar_majorant(a::ParameterScalar)
   iszero(a) && return zero(ParameterScalar)
   num = poly_abs_majorant(numerator(a.value))
   den = denominator(a.value)
@@ -92,28 +94,34 @@ function poly_active_vars(p::Nemo.QQMPolyRingElem)
   return Int[i for i in 1:MAXIMUM_PARAMETERS if Nemo.degree(p, i) > 0]
 end
 
+function probe_positive_point(
+  p::Nemo.QQMPolyRingElem, pt::Vector{Nemo.QQFieldElem}, hint::Int
+)
+  s = Nemo.sign(Int, Nemo.evaluate(p, pt))
+  s == 0 && return true, 0
+  hint == 0 && return false, s
+  return s != hint, hint
+end
+
 function sample_positive_sign_hint(p::Nemo.QQMPolyRingElem, vars::Vector{Int})
   hint = 0
   pt = fill(Nemo.QQ(1), MAXIMUM_PARAMETERS)
-  function probe!()
-    s = Nemo.sign(Int, Nemo.evaluate(p, pt))
-    s == 0 && return false
-    hint == 0 && (hint=s; return false)
-    return s != hint
-  end
-  probe!() && return 0
+  falsified, hint = probe_positive_point(p, pt, hint)
+  falsified && return 0
   for v in vars
     for val in
         (Nemo.QQ(8), Nemo.QQ(1, 8), Nemo.QQ(3), Nemo.QQ(1, 3), Nemo.QQ(27), Nemo.QQ(1, 27))
       pt[v] = val
-      probe!() && return 0
+      falsified, hint = probe_positive_point(p, pt, hint)
+      falsified && return 0
     end
     pt[v] = Nemo.QQ(1)
   end
   for (idx, v) in pairs(vars)
     pt[v] = Nemo.QQ(100 + 37 * idx, 100)
   end
-  probe!() && return 0
+  falsified, hint = probe_positive_point(p, pt, hint)
+  falsified && return 0
   return hint
 end
 
@@ -160,12 +168,12 @@ function quadratic_pd_positive_orthant(p::Nemo.QQMPolyRingElem, vars::Vector{Int
       M[j, i] += h
     end
   end
-  M_sub = Matrix{R_rat}(M[2:(nv + 1), 2:(nv + 1)])
-  all(i -> iszero(M[1, i]), 1:(nv + 1)) && return exact_is_positive_definite(M_sub, R_rat)
-  exact_is_positive_definite(M, R_rat) && return true
+  M_sub = Matrix{R_rat}(view(M, 2:(nv + 1), 2:(nv + 1)))
+  all(i -> iszero(M[1, i]), 1:(nv + 1)) && return ispd(M_sub)
+  ispd(M) && return true
   if all(i -> M[1, i] >= 0, 1:(nv + 1))
-    exact_is_positive_definite(M_sub, R_rat) && return true
-    exact_is_psd(M_sub, R_rat) && any(i -> M[1, i] > 0, 1:(nv + 1)) && return true
+    st, cols, _, _ = exact_ldl_or_witness(M_sub, R_rat)
+    st === :psd && (size(cols, 2) == nv || any(i -> M[1, i] > 0, 1:(nv + 1))) && return true
   end
   return false
 end
@@ -256,7 +264,7 @@ function parameter_sign(a::ParameterScalar)
   return definite_sign(numerator(a.value), a) * definite_sign(denominator(a.value), a)
 end
 
-exact_sign(a::ParameterScalar) = parameter_sign(a)
+ExactSpectrahedra.exact_sign(a::ParameterScalar) = parameter_sign(a)
 Base.:<(a::ParameterScalar, b::ParameterScalar) = parameter_sign(b - a) > 0
 
 function Base.inv(z::Complex{ParameterScalar})
@@ -587,7 +595,7 @@ function collect_denominators!(
   return factors
 end
 
-function flint_use_linear(
+function ExactSpectrahedra.flint_use_linear(
   ::Type{<:Union{ParameterScalar,Complex{ParameterScalar}}}, m::Int, n::Int
 )
   return m >= 2 && n >= 2
@@ -628,14 +636,16 @@ function param_to_nemo(A::AbstractVecOrMat{ParameterScalar})
   return M
 end
 
-function flint_solve(
+function ExactSpectrahedra.flint_solve(
   A::AbstractMatrix{ParameterScalar}, B::AbstractVecOrMat{ParameterScalar}
 )
   if param_is_constant(A) && param_is_constant(B)
     return rat_to_param_array(flint_solve(param_to_rat_array(A), param_to_rat_array(B)))
   end
-  ok, X = Nemo.can_solve_with_solution(param_to_nemo(A), param_to_nemo(B); side=:right)
-  ok || throw(ArgumentError("exact linear system is singular"))
+  ok, X, K = Nemo.can_solve_with_solution_and_kernel(
+    param_to_nemo(A), param_to_nemo(B); side=:right
+  )
+  (ok && Nemo.ncols(K) == 0) || throw(ArgumentError("exact linear system is singular"))
   out = similar(B, ParameterScalar)
   for j in axes(B, 2), i in axes(B, 1)
     out[i, j] = ParameterScalar(X[i, j])
@@ -643,13 +653,13 @@ function flint_solve(
   return out
 end
 
-function flint_solve(
+function ExactSpectrahedra.flint_solve(
   A::AbstractMatrix{Complex{ParameterScalar}}, B::AbstractVecOrMat{Complex{ParameterScalar}}
 )
   return unrealify_rhs(flint_solve(realify_matrix(A), realify_rhs(B)))
 end
 
-function flint_rref_solve(
+function ExactSpectrahedra.flint_rref_solve(
   A::AbstractMatrix{ParameterScalar},
   b::AbstractVector{ParameterScalar},
   need_nullspace::Bool=true,
@@ -664,7 +674,8 @@ function flint_rref_solve(
     end
     return true, exact_zeros(ParameterScalar, n), Z_full
   end
-  Anz, bnz = A[nz_rows, :], b[nz_rows]
+  Anz = length(nz_rows) == m ? A : A[nz_rows, :]
+  bnz = length(nz_rows) == m ? b : b[nz_rows]
   if param_is_constant(Anz) && param_is_constant(bnz)
     ok, x_r, Z_r = flint_rref_solve(
       param_to_rat_array(Anz), param_to_rat_array(bnz), need_nullspace
@@ -690,7 +701,7 @@ function flint_rref_solve(
   exact_zeros(ParameterScalar, n, 0)
 end
 
-function flint_rref_solve(
+function ExactSpectrahedra.flint_rref_solve(
   A::AbstractMatrix{Complex{ParameterScalar}},
   b::AbstractVector{Complex{ParameterScalar}},
   need_nullspace::Bool=true,
@@ -705,16 +716,11 @@ function flint_rref_solve(
   return true, x, exact_columns(T, n, complex_null_from_real(real_cols))
 end
 
-function flint_nullspace(A::AbstractMatrix{ParameterScalar})
+function ExactSpectrahedra.flint_nullspace(A::AbstractMatrix{ParameterScalar})
   m, n = size(A)
   nz_rows = Int[i for i in 1:m if any(!iszero, view(A, i, :))]
-  if isempty(nz_rows)
-    return [
-      Vector{ParameterScalar}(Matrix{ParameterScalar}(LinearAlgebra.I, n, n)[:, j]) for
-      j in 1:n
-    ]
-  end
-  Anz = A[nz_rows, :]
+  isempty(nz_rows) && return exact_unit_basis(ParameterScalar, n)
+  Anz = length(nz_rows) == m ? A : A[nz_rows, :]
   if param_is_constant(Anz)
     return Vector{ParameterScalar}[
       rat_to_param_array(col) for col in flint_nullspace(param_to_rat_array(Anz))
@@ -726,11 +732,11 @@ function flint_nullspace(A::AbstractMatrix{ParameterScalar})
   ]
 end
 
-function flint_nullspace(A::AbstractMatrix{Complex{ParameterScalar}})
+function ExactSpectrahedra.flint_nullspace(A::AbstractMatrix{Complex{ParameterScalar}})
   return complex_null_from_real(flint_nullspace(realify_matrix(A)))
 end
 
-function flint_row_basis(A::AbstractMatrix{ParameterScalar})
+function ExactSpectrahedra.flint_row_basis(A::AbstractMatrix{ParameterScalar})
   param_is_constant(A) && return flint_row_basis(param_to_rat_array(A))
   rk, Rmat = Nemo.rref(transpose(param_to_nemo(A)))
   rows = Int[]
@@ -746,6 +752,6 @@ function flint_row_basis(A::AbstractMatrix{ParameterScalar})
   return rows
 end
 
-function flint_row_basis(A::AbstractMatrix{Complex{ParameterScalar}})
+function ExactSpectrahedra.flint_row_basis(A::AbstractMatrix{Complex{ParameterScalar}})
   return unique!(Int[(c + 1) ÷ 2 for c in flint_row_basis(realify_matrix(A))])
 end

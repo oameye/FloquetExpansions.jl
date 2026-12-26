@@ -28,6 +28,46 @@ struct QuadraticProsenFamily{T,R}
   graded_blocks::Dict{Int,ProsenBlockData{T}}
 end
 
+function prosen_mul_monomial_rec!(
+  out::ProsenPoly{T},
+  α_cur::Vector{Int},
+  β_cur::Vector{Int},
+  α1::Vector{Int},
+  β1::Vector{Int},
+  α2::Vector{Int},
+  β2::Vector{Int},
+  j::Int,
+  d::Int,
+  c::T,
+) where {T}
+  if j > d
+    accumulate!(out, (copy(α_cur), copy(β_cur)), c)
+    return nothing
+  end
+  a, b = α2[j], β1[j]
+  lim = min(a, b)
+  if lim <= 8 && max(a, b) <= 20
+    fac = 1
+    for s in 0:lim
+      α_cur[j] = α1[j] + a - s
+      β_cur[j] = b - s + β2[j]
+      prosen_mul_monomial_rec!(out, α_cur, β_cur, α1, β1, α2, β2, j + 1, d, c * T(fac))
+      s < lim && (fac = (fac * (a - s) * (b - s)) ÷ (s + 1))
+    end
+  else
+    fac_big = one(BigInt)
+    for s in 0:lim
+      α_cur[j] = α1[j] + a - s
+      β_cur[j] = b - s + β2[j]
+      prosen_mul_monomial_rec!(out, α_cur, β_cur, α1, β1, α2, β2, j + 1, d, c * T(fac_big))
+      s < lim && (fac_big = (fac_big * (a - s) * (b - s)) ÷ (s + 1))
+    end
+  end
+  α_cur[j] = α1[j]
+  β_cur[j] = β2[j]
+  return nothing
+end
+
 function prosen_mul_monomial!(
   out::ProsenPoly{T},
   α1::Vector{Int},
@@ -38,27 +78,7 @@ function prosen_mul_monomial!(
 ) where {T}
   iszero(coeff) && return out
   d = length(α1)
-  α_cur = copy(α1)
-  β_cur = copy(β2)
-  function recurse(j::Int, c::T)
-    if j > d
-      accumulate!(out, (copy(α_cur), copy(β_cur)), c)
-      return nothing
-    end
-    a, b = α2[j], β1[j]
-    lim = min(a, b)
-    fac = 1
-    for s in 0:lim
-      α_cur[j] = α1[j] + a - s
-      β_cur[j] = b - s + β2[j]
-      recurse(j + 1, c * T(fac))
-      s < lim && (fac = (fac * (a - s) * (b - s)) ÷ (s + 1))
-    end
-    α_cur[j] = α1[j]
-    β_cur[j] = β2[j]
-    return nothing
-  end
-  recurse(1, coeff)
+  prosen_mul_monomial_rec!(out, copy(α1), copy(β2), α1, β1, α2, β2, 1, d, coeff)
   return out
 end
 
@@ -96,59 +116,42 @@ end
 function superoperator_to_prosen(
   algebra::OperatorAlgebra{T,R}, S::AlgebraSuperoperator{T,R}
 ) where {T,R}
-  d = 2 * length(algebra.sites)
+  ns = length(algebra.sites)
+  d = 2 * ns
   id_key = (zeros(Int, d), zeros(Int, d))
   im_t = T(zero(R), one(R))
+  site_factors = Vector{NTuple{4,ProsenPoly{T}}}(undef, ns)
+  for (r, site) in pairs(algebra.sites)
+    j0, j1 = 2 * r - 1, 2 * r
+    site_factors[r] = if site.kind == BOSON_SITE
+      (
+        prosen_linear_factor(T, d, [(true, j0, one(T)), (false, j1, one(T))]),
+        prosen_linear_factor(T, d, [(false, j0, one(T))]),
+        prosen_linear_factor(T, d, [(true, j1, one(T)), (false, j0, one(T))]),
+        prosen_linear_factor(T, d, [(false, j1, one(T))]),
+      )
+    else
+      (
+        prosen_linear_factor(T, d, [(false, j0, one(T))]),
+        prosen_linear_factor(T, d, [(true, j0, im_t), (false, j1, -im_t)]),
+        prosen_linear_factor(T, d, [(false, j1, -im_t)]),
+        prosen_linear_factor(T, d, [(false, j0, one(T)), (true, j1, -one(T))]),
+      )
+    end
+  end
   out = ProsenPoly{T}()
   for ((X, Y), c) in S.terms
     iszero(c) && continue
     poly = ProsenPoly{T}(id_key => c)
-    for (r, site) in pairs(algebra.sites)
+    for r in 1:ns
       off = algebra.offsets[r]
       k1, l1 = X[off + 1], X[off + 2]
       k2, l2 = Y[off + 1], Y[off + 2]
-      j0, j1 = 2 * r - 1, 2 * r
-      if site.kind == BOSON_SITE
-        k1 > 0 && (
-          poly = prosen_mul_pow(
-            poly,
-            prosen_linear_factor(T, d, [(true, j0, one(T)), (false, j1, one(T))]),
-            k1,
-          )
-        )
-        l1 > 0 && (
-          poly = prosen_mul_pow(poly, prosen_linear_factor(T, d, [(false, j0, one(T))]), l1)
-        )
-        l2 > 0 && (
-          poly = prosen_mul_pow(
-            poly,
-            prosen_linear_factor(T, d, [(true, j1, one(T)), (false, j0, one(T))]),
-            l2,
-          )
-        )
-        k2 > 0 && (
-          poly = prosen_mul_pow(poly, prosen_linear_factor(T, d, [(false, j1, one(T))]), k2)
-        )
-      else
-        k1 > 0 && (
-          poly = prosen_mul_pow(poly, prosen_linear_factor(T, d, [(false, j0, one(T))]), k1)
-        )
-        l1 > 0 && (
-          poly = prosen_mul_pow(
-            poly, prosen_linear_factor(T, d, [(true, j0, im_t), (false, j1, -im_t)]), l1
-          )
-        )
-        l2 > 0 && (
-          poly = prosen_mul_pow(poly, prosen_linear_factor(T, d, [(false, j1, -im_t)]), l2)
-        )
-        k2 > 0 && (
-          poly = prosen_mul_pow(
-            poly,
-            prosen_linear_factor(T, d, [(false, j0, one(T)), (true, j1, -one(T))]),
-            k2,
-          )
-        )
-      end
+      f1, f2, f3, f4 = site_factors[r]
+      k1 > 0 && (poly = prosen_mul_pow(poly, f1, k1))
+      l1 > 0 && (poly = prosen_mul_pow(poly, f2, l1))
+      l2 > 0 && (poly = prosen_mul_pow(poly, f3, l2))
+      k2 > 0 && (poly = prosen_mul_pow(poly, f4, k2))
     end
     for (k, v) in poly
       accumulate!(out, k, v)
@@ -277,22 +280,26 @@ function prosen_apply_shift(poly::ProsenPoly{T}, shifted::Vector{ProsenPoly{T}})
   return out
 end
 
-function prosen_compositions(d::Int, total::Int)
-  out = Vector{Int}[]
-  cur = zeros(Int, d)
-  function fill_rec(idx::Int, rem_t::Int)
-    if idx == d
-      cur[d] = rem_t
-      push!(out, copy(cur))
-      return nothing
-    end
-    for v in 0:rem_t
-      cur[idx] = v
-      fill_rec(idx + 1, rem_t - v)
-    end
+function prosen_compositions_rec!(
+  out::Vector{Vector{Int}}, cur::Vector{Int}, d::Int, idx::Int, rem_t::Int
+)
+  if idx == d
+    cur[d] = rem_t
+    push!(out, copy(cur))
     return nothing
   end
-  fill_rec(1, total)
+  for v in 0:rem_t
+    cur[idx] = v
+    prosen_compositions_rec!(out, cur, d, idx + 1, rem_t - v)
+  end
+  return nothing
+end
+
+function prosen_compositions(d::Int, total::Int)
+  d == 0 && return total == 0 ? Vector{Int}[Int[]] : Vector{Int}[]
+  out = Vector{Int}[]
+  cur = zeros(Int, d)
+  prosen_compositions_rec!(out, cur, d, 1, total)
   return out
 end
 
@@ -342,19 +349,28 @@ function prosen_add_entry!(
 end
 
 function prosen_add_x_action!(
-  cc::Dict{Int,T}, α::Vector{Int}, β::Vector{Int}, X::Matrix{T}, index::Dict{ProsenKey,Int}
+  cc::Dict{Int,T},
+  α_buf::Vector{Int},
+  β_buf::Vector{Int},
+  α::Vector{Int},
+  β::Vector{Int},
+  X::Matrix{T},
+  index::Dict{ProsenKey,Int},
 ) where {T}
   d = length(α)
+  copyto!(α_buf, α)
+  copyto!(β_buf, β)
   for j in 1:d
     αj = α[j]
     αj == 0 && continue
     for a in 1:d
       v = X[a, j]
       iszero(v) && continue
-      αn = copy(α)
-      αn[j] -= 1
-      αn[a] += 1
-      prosen_add_entry!(cc, index, αn, β, T(αj) * v)
+      α_buf[j] -= 1
+      α_buf[a] += 1
+      prosen_add_entry!(cc, index, α_buf, β_buf, T(αj) * v)
+      α_buf[a] -= 1
+      α_buf[j] += 1
     end
   end
   for k in 1:d
@@ -363,10 +379,11 @@ function prosen_add_x_action!(
     for b in 1:d
       v = X[k, b]
       iszero(v) && continue
-      βn = copy(β)
-      βn[k] -= 1
-      βn[b] += 1
-      prosen_add_entry!(cc, index, α, βn, -T(βk) * v)
+      β_buf[k] -= 1
+      β_buf[b] += 1
+      prosen_add_entry!(cc, index, α_buf, β_buf, -T(βk) * v)
+      β_buf[b] -= 1
+      β_buf[k] += 1
     end
   end
   return cc
@@ -377,8 +394,10 @@ function prosen_block_data!(family::QuadraticProsenFamily{T,R}, p::Int, q::Int) 
     mons = prosen_bidegree_monomials(family.dim, p, q)
     index = Dict{ProsenKey,Int}(m => i for (i, m) in pairs(mons))
     cols = [Dict{Int,T}() for _ in eachindex(mons)]
+    α_buf = Vector{Int}(undef, family.dim)
+    β_buf = Vector{Int}(undef, family.dim)
     for (col, (α, β)) in pairs(mons)
-      prosen_add_x_action!(cols[col], α, β, family.X, index)
+      prosen_add_x_action!(cols[col], α_buf, β_buf, α, β, family.X, index)
     end
     return prosen_build_block_from_cols(mons, index, cols)
   end
@@ -397,32 +416,36 @@ function prosen_graded_block_data!(
     cols = [Dict{Int,T}() for _ in eachindex(mons)]
     X, Y, u = family.X, family.Y, family.u
     half = T(1 // 2)
+    α_buf = Vector{Int}(undef, d)
+    β_buf = Vector{Int}(undef, d)
     for (col, (α, β)) in pairs(mons)
       cc = cols[col]
-      prosen_add_x_action!(cc, α, β, X, index)
+      prosen_add_x_action!(cc, α_buf, β_buf, α, β, X, index)
       for k in 1:d
         βk = β[k]
         βk == 0 && continue
         for a in 1:d
           v = Y[a, k]
           iszero(v) && continue
-          αn, βn = copy(α), copy(β)
-          αn[a] += 1
-          βn[k] -= 1
-          prosen_add_entry!(cc, index, αn, βn, -T(βk) * v)
+          α_buf[a] += 1
+          β_buf[k] -= 1
+          prosen_add_entry!(cc, index, α_buf, β_buf, -T(βk) * v)
+          α_buf[a] -= 1
+          β_buf[k] += 1
         end
         if !iszero(u[k])
-          βn = copy(β)
-          βn[k] -= 1
-          prosen_add_entry!(cc, index, α, βn, -T(βk) * u[k])
+          β_buf[k] -= 1
+          prosen_add_entry!(cc, index, α_buf, β_buf, -T(βk) * u[k])
+          β_buf[k] += 1
         end
         for b in 1:d
           βb_eff = b == k ? βk - 1 : β[b]
           (βb_eff <= 0 || iszero(Y[k, b])) && continue
-          βn = copy(β)
-          βn[k] -= 1
-          βn[b] -= 1
-          prosen_add_entry!(cc, index, α, βn, -half * T(βk * βb_eff) * Y[k, b])
+          β_buf[k] -= 1
+          β_buf[b] -= 1
+          prosen_add_entry!(cc, index, α_buf, β_buf, -half * T(βk * βb_eff) * Y[k, b])
+          β_buf[b] += 1
+          β_buf[k] += 1
         end
       end
     end
@@ -519,8 +542,15 @@ function prosen_fill_invariants!(
   return row_off
 end
 
+function prosen_has_p0(polys::Vector{ProsenPoly{T}}) where {T}
+  for poly in polys, ((α, _), c) in poly
+    (!iszero(c) && sum(α) == 0) && return true
+  end
+  return false
+end
+
 function prosen_block_buckets(
-  family::QuadraticProsenFamily{T,R}, polys::Vector{ProsenPoly{T}}, reject_p0::Bool
+  family::QuadraticProsenFamily{T,R}, polys::Vector{ProsenPoly{T}}
 ) where {T,R}
   ny = length(polys)
   if !family.shifted
@@ -528,10 +558,7 @@ function prosen_block_buckets(
     for poly in polys, ((α, β), c) in poly
       iszero(c) && continue
       p, q = sum(α), sum(β)
-      if p == 0
-        reject_p0 && return nothing
-        continue
-      end
+      p == 0 && continue
       max_deg = max(max_deg, p + q)
     end
     max_deg == 0 && return Tuple{ProsenBlockData{T},Vector{Dict{Int,T}}}[]
@@ -547,10 +574,7 @@ function prosen_block_buckets(
   for (j, poly) in pairs(polys), (key, c) in poly
     iszero(c) && continue
     p, q = sum(key[1]), sum(key[2])
-    if p == 0
-      reject_p0 && return nothing
-      continue
-    end
+    p == 0 && continue
     push!(get!(Vector{Tuple{Int,ProsenKey,T}}, by_bd, (p, q)), (j, key, c))
   end
   out = Tuple{ProsenBlockData{T},Vector{Dict{Int,T}}}[]
@@ -593,8 +617,9 @@ end
 function prosen_solve_ad(
   family::QuadraticProsenFamily{T,R}, D_tilde::ProsenPoly{T}
 ) where {T,R}
-  grouped = prosen_block_buckets(family, ProsenPoly{T}[D_tilde], true)
-  isnothing(grouped) && return nothing
+  polys = ProsenPoly{T}[D_tilde]
+  prosen_has_p0(polys) && return nothing
+  grouped = prosen_block_buckets(family, polys)
   S_out = ProsenPoly{T}()
   for (blk, buckets) in grouped
     prosen_solve_block!(S_out, blk, buckets[1]) || return nothing
@@ -653,7 +678,7 @@ end
 function dual_invariant_matrix(
   family::QuadraticProsenFamily{T,R}, Y_polys::Vector{ProsenPoly{T}}
 ) where {T,R}
-  grouped = prosen_block_buckets(family, Y_polys, false)
+  grouped = prosen_block_buckets(family, Y_polys)
   total_invs = sum(p -> p[1].total_invs, grouped; init=0)
   M = exact_zeros(R, 2 * total_invs, length(Y_polys))
   row_off = 0

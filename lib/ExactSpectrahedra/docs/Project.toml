@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+ExactSpectrahedra = "e969ea7f-a46e-4f33-9574-e6b725ff89d6"
+
+[sources]
+ExactSpectrahedra = {path = ".."}
+
+[compat]
+Documenter = "1"

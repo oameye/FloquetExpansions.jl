@@ -4,6 +4,7 @@ version = "0.0.1"
 authors = ["Orjan Ameye <orjan.ameye@hotmail.com>"]
 
 [deps]
+ExactSpectrahedra = "e969ea7f-a46e-4f33-9574-e6b725ff89d6"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Nemo = "2edaba10-b0f1-5616-af89-8c11ac63239a"
 Reexport = "189a3867-3050-52da-a836-e630ba90ab69"
@@ -11,7 +12,11 @@ SciMLPublic = "431bcebd-1456-4ced-9d72-93c2757fff0b"
 SecondQuantizedAlgebra = "f7aa4685-e143-4cb6-a7f3-073579757907"
 Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
+[sources]
+ExactSpectrahedra = {path = "lib/ExactSpectrahedra"}
+
 [compat]
+ExactSpectrahedra = "0.0.1"
 LinearAlgebra = "1"
 Nemo = "0.56, 0.57, 0.58"
 Reexport = "1.2"

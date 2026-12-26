@@ -18,6 +18,7 @@ servedocs:
 	${JULIA} --project=docs -e 'using LiveServer; LiveServer.servedocs(skip_dirs=[joinpath("docs", "src", "examples")], include_dirs=["examples"], skip_files=[joinpath("docs", "src", "changelog.md")])'
 
 test:
+	${JULIA} --project=lib/ExactSpectrahedra -e 'using Pkg; Pkg.resolve(); Pkg.test()'
 	${JULIA} --project -e 'using Pkg; Pkg.resolve(); Pkg.test()'
 
 jet:

@@ -8,11 +8,11 @@ This decision replaces those heuristics with a general, model-independent exact 
 
 Across all four site kinds (`BOSON_SITE`, `PHASE_SITE`, `LEVEL_SITE`, `SPIN_SITE`), the monomial adjoint representation satisfies ``A \bar{A} = I``, so ``A^{-1} = \bar{A}``. `AlgebraicLiouvilleRepresentation` therefore maintains an append-only monomial frame closed under adjoints (`ensure_monomial!`, `ensure_superoperator!`), eliminating the dense `right_basis`, `metric`, ``O(n^3)`` matrix inversion, and full-recurrence `NativeFrameError` restarts.
 
-Exact rational linear algebra in `src/native/flint_linalg.jl` uses only public Nemo/FLINT APIs (`Nemo.can_solve_with_solution`, `Nemo.nullspace_right_rational`, `Nemo.rref`, `Nemo.lll`) with primitive `gcd`-normalized LLL-reduced nullspace bases and shared complex-to-real realification.
+Exact rational linear algebra in `lib/ExactSpectrahedra/src/flint_linalg.jl` uses only public Nemo/FLINT APIs (`Nemo.can_solve_with_solution`, `Nemo.can_solve_with_solution_and_kernel`, `Nemo.nullspace_right_rational`, `Nemo.rref`, `Nemo.lll`) with primitive `gcd`-normalized LLL-reduced nullspace bases and shared complex-to-real realification.
 
 ## Exact PSD solver and Farkas-guided convex backtracking
 
-Each static slot (`src/native/exact_static_solve.jl`) combines exact facial reduction (coordinate and rotated common kernels, plus Borwein-Wolkowicz projection onto exposing faces), certified exact Farkas witnesses, a unified BLAS Gram-Hessian log-barrier search supporting `:minimal` and `:cover` objectives, and progressive tolerance rational rounding with coordinate polishing. The bright tangent lift solves ``(G W) X + X (W G) = G U G`` on connected components of ``G``, preserving exact minimum-norm Hermiticity for arbitrary channel norms and weights.
+The physics-independent exact spectrahedron solver lives in the standalone monorepo subpackage `lib/ExactSpectrahedra/` (`LinearAlgebra` and `Nemo` only), combining exact facial reduction (coordinate and rotated common kernels, plus Borwein–Wolkowicz projection onto exposing faces), certified exact Farkas witnesses, a unified BLAS Gram-Hessian log-barrier search supporting `MinNorm()` and `MaxRank()` strategies, and progressive tolerance rational rounding with coordinate polishing. The GKSL static-slot adapter (`src/native/exact_static_solve.jl`) forms the active/dark quotient map, calls `ExactSpectrahedra.solve`, and computes the bright tangent lift via `ExactSpectrahedra.lyapunov` on ``(G W) X + X (W G) = G U G``, preserving exact minimum-norm Hermiticity for arbitrary channel norms and weights.
 
 When an order ``n`` encounters a certified `NativePositivityError`, `native_recurrence` checkpoints the recurrence (`RecurrenceCheckpoint`) for both `HoriDeprit` and `BlochFeshbach`, pulls back the Farkas witness into the dark quotient, and revisits earlier orders ``k < n`` (preferring the penalty-free window ``N/2 < k < 2n - N``). Using `mode=:cover` with the full polynomial family and optional universal commutator directions ``S_{\mathrm{comm}}(B)`` plus Farkas-targeted directions opens the maximal-rank dark face without user tuning knobs, keeping every static similarity and micromotion component exact.
 
@@ -38,6 +38,7 @@ When an order ``n`` encounters a certified `NativePositivityError`, `native_recu
 
 `make test`, `make jet`, and `make docs` hold this decision:
 
-- `test/native/exact_static_solve.jl`: FLINT complex nullspace, exact particular solves, rotated common kernels, certified Farkas witnesses, `:cover` mode, dynamic adjoint-involution frame, and non-unit-norm exact tangent lift.
+- `lib/ExactSpectrahedra/test/runtests.jl`: FLINT complex nullspace, exact linear solves, real and complex Hermitian LDL and Lyapunov equations, facial reduction, Borwein–Wolkowicz boundary projection, certified Farkas witnesses, and `MaxRank` mode.
+- `test/native/exact_static_solve.jl`: GKSL static-slot covariance, rotated common kernels, certified Farkas witnesses, `:cover` mode, dynamic adjoint-involution frame, and non-unit-norm exact tangent lift.
 - `test/native/gksl_universal_engines.jl`: driven Kerr order 7 (HD and BF with full micromotion), two-mode cross-Kerr, full quantum Rabi, Bose-Hubbard dimer, Prosen third quantization on `BOSON_SITE` and `PHASE_SITE`, and Frobenius RCF finite Sylvester on Jordan blocks, two qubits, and three-level DFS systems.
 - `test/native/gksl_symbolic_cones.jl`: tiered `QQBar`/quadratic-PD/Polya positivity, linear simplicial cones on symbolic models, and assumption validation.

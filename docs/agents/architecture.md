@@ -36,7 +36,7 @@ Positive completion is an explicit post-processing stage for Liouvillian expansi
 
 ## Module ownership
 
-`src/` is one module split into seven layer folders. `src/FloquetExpansions.jl` includes them in the order below, which is the source dependency order.
+`src/` is one module split into seven layer folders, backed by the standalone subpackage `lib/ExactSpectrahedra/`. `src/FloquetExpansions.jl` includes the `src/` layers in the order below, which is the source dependency order.
 
 | Folder | Layer |
 | --- | --- |
@@ -50,7 +50,7 @@ Positive completion is an explicit post-processing stage for Liouvillian expansi
 
 **Layering rule.** A file names a type from its own folder or an earlier one only. A call into a later folder resolves at run time and is allowed, but a signature, a field type, or a type parameter never refers forward. A change that needs a forward type reference moves the type to the earliest folder that uses it, as `Completion` sits in `expansion/` and the provenance types in `generators/`.
 
-Every file currently under `src/` has a row. The public-seam column lists names owned by this package; SecondQuantizedAlgebra reexports are wired at the module root.
+Every file currently under `src/` (plus the `lib/ExactSpectrahedra` subpackage) has a row. The public-seam column lists names owned by this package; SecondQuantizedAlgebra reexports are wired at the module root.
 
 | File | Owns | Public seam |
 | --- | --- | --- |
@@ -66,9 +66,9 @@ Every file currently under `src/` has a row. The public-seam column lists names 
 | `expansion/hori_deprit.jl` | The Hori–Deprit algorithm: the Lie-transform recursion for the van Vleck micromotion and effective generator | internal, selected by `HoriDeprit` |
 | `expansion/bloch_feshbach.jl` | The Bloch/Feshbach algorithm: compilation of the word-level van Vleck pair to Lyndon commutators, their evaluation on generator components under the Hamiltonian or Liouvillian product and phase conventions, and the entry point | internal, selected by `BlochFeshbach` |
 | `gksl/floquet.jl` | The `KossakowskiMatrix` alias and GKSL/Kossakowski and coherent-Hamiltonian accessors on a `FloquetExpansion` in an explicit jump basis, for any completion state | `kossakowski`, `kossakowski_component`, `hamiltonian`, `hamiltonian_component` |
+| `lib/ExactSpectrahedra` | Standalone subpackage (`LinearAlgebra` + `Nemo` only): FLINT/LLL exact linear algebra, connected-component exact ``LDL^\dagger`` and Hermitian Lyapunov solvers, and certified Hermitian spectrahedron feasibility (exact facial reduction, Borwein-Wolkowicz boundary projection, Farkas certificates, BLAS barrier with rational rounding and face snapping) | subpackage API |
 | `native/graded_channels.jl` | Graded jump amplitudes with half-integer onset, their active flag, known products ``K_n^<``, Gram coefficients, and prefix-complete storage of corrections and births | internal only |
-| `native/flint_linalg.jl` | Exact rational linear algebra over public Nemo/FLINT APIs: exact solves, particular solves, LLL-reduced complex/real nullspace bases, subframe embedding helpers, and graph connected components | internal only |
-| `native/exact_static_solve.jl` | One native static slot in Kossakowski coordinates, generic over the exact scalar field: dark quotient, exact facial reduction with Borwein-Wolkowicz projection, certified Farkas obstructions, BLAS barrier solver with progressive rational rounding and coordinate polishing in `:minimal` and `:cover` modes, exact rate-weighted ``LDL^\dagger`` births, and connected-component Lyapunov bright tangent lift | internal only |
+| `native/exact_static_solve.jl` | GKSL static-slot adapter over `ExactSpectrahedra`: `NativePositivityError`, `ParameterSignError`, active/dark quotient map, bright tangent lift, and `native_exact_static_solve` | internal only |
 | `native/static_step.jl` | The generic native static step over a `NativeRepresentation` (Kossakowski map, Hamiltonian read-off, GKSL assembly, gauge families, order-step hook) | internal only |
 | `native/operator_algebra.jl` | The exact cutoff-free operator algebra: boson, phase-space, spin, and finite-level sites, per-site local product caches, normal-ordered monomials, operators, and left/right superoperators | internal only |
 | `native/algebraic_representation.jl` | The native representation over that algebra: dynamic append-only monomial frame closed under the adjoint involution (``A^{-1} = \bar{A}``), exact Kossakowski and Hamiltonian read-off, ``U(1)`` and ``\mathbb{Z}_2`` symmetry inference, and lazy polynomial static gauge families by degree | internal only |
@@ -79,7 +79,7 @@ Every file currently under `src/` has a row. The public-seam column lists names 
 | `native/sqa_lowering.jl` | Lowering of SQA operators and periodic Liouvillians into the exact algebra with exact coefficients, and lifting of results back to SQA expressions | internal only |
 | `native/recurrence.jl` | The arbitrary-order Bloch-Feshbach and Hori-Deprit recurrences over harmonic series of any associative algebra element, with intrinsic total-kick offset, resumable checkpoints, cached Prosen family, and Farkas-guided multi-order backtracking in `GKSLSlot` | internal only |
 | `native/driver.jl` | The exact native driver: leading channels from the averaged Kossakowski factor, `Int128`-to-`BigInt` promotion, and the coefficient lift that maps exact scalars to SQA coefficients | internal only |
-| `native/parameter_field.jl` | Exact symbolic parameters: `ParameterScalar` over Nemo's rational-function field, fraction-free Nemo symbolic linear algebra, linear simplicial cone reparameterization, tiered exact positivity (`QQBar` roots, quadratic PD, Polya, slices, factorization), deduplicated denominator collection, and lift back to SQA coefficients | `negative` and `assumptions` of `GKSLNormalForm` via `floquet_expansion` |
+| `native/parameter_field.jl` | Exact symbolic parameters: `ParameterScalar` over Nemo's rational-function field, `ExactSpectrahedra` custom-scalar and fraction-free Nemo linear-algebra hooks, linear simplicial cone reparameterization, tiered exact positivity (`QQBar` roots, quadratic PD, Polya, slices, factorization), deduplicated denominator collection, and lift back to SQA coefficients | `negative` and `assumptions` of `GKSLNormalForm` via `floquet_expansion` |
 | `native/realization.jl` | `floquet_expansion` for `GKSLNormalForm`: lifts effective components, micromotion, Hamiltonian, and channels into a `FloquetExpansion` carrying a `NativeRealization` | `GKSLNormalForm` via `floquet_expansion` |
 | `kraus/time_kernel.jl` | Operator-valued kernels on the jump-time simplex, graded by inverse-frequency order: static drift between jumps, transported jump insertion, and endpoint conjugation. Exact simplex integrals of the kernel monomials and their Gram matrix | internal only |
 | `kraus/no_jump_frame.jl` | The van Vleck frame of the no-jump generator through the shared native recurrence with a zero static slot: effective generator, kick and inverse kick, transported jump operators, and powers of the effective generator | internal only |

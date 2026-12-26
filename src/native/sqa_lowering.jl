@@ -284,5 +284,5 @@ function lift_operator(lowering::SQALowering, X::AlgebraOperator, coefficients)
       init=one(SQA.QAdd),
     ) for (monomial, c) in X.terms
   ]
-  return SQA.simplify(sum(terms))
+  return SQA.simplify(sum(terms; init=zero(SQA.QAdd)))
 end

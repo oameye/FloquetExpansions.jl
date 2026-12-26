@@ -60,7 +60,6 @@ function OperatorAlgebra{T}(sites::Vector{AlgebraSite{R}}) where {T,R}
   )
 end
 
-monomial_length(algebra::OperatorAlgebra) = length(algebra.identity)
 identity_monomial(algebra::OperatorAlgebra) = copy(algebra.identity)
 
 function site_slots(algebra::OperatorAlgebra, s::Int)
@@ -122,9 +121,9 @@ function site_product(
   k1, l1 = left
   k2, l2 = right
   terms = Local2Terms{T}()
-  phase = site.kind == PHASE_SITE ? -im : one(T)
+  phase = site.kind == PHASE_SITE ? -im * one(T) : one(T)
   max_j = min(l1, k2)
-  if max_j <= 8
+  if max_j <= 8 && max(l1, k2) <= 20
     coeff = 1
     for j in 0:max_j
       c = T(coeff) * phase^j
@@ -189,16 +188,16 @@ function local_product(
   site = algebra.sites[s]
   offset = algebra.offsets[s]
   if site.kind == SPIN_SITE
-    left = (A[offset + 1], A[offset + 2], A[offset + 3])
-    right = (B[offset + 1], B[offset + 2], B[offset + 3])
-    return get!(algebra.local3_products[s], (left, right)) do
-      return spin_site_product(algebra.spin_cache, left, right, T)
+    left3 = (A[offset + 1], A[offset + 2], A[offset + 3])
+    right3 = (B[offset + 1], B[offset + 2], B[offset + 3])
+    return get!(algebra.local3_products[s], (left3, right3)) do
+      return spin_site_product(algebra.spin_cache, left3, right3, T)
     end
   end
-  left = (A[offset + 1], A[offset + 2])
-  right = (B[offset + 1], B[offset + 2])
-  return get!(algebra.local2_products[s], (left, right)) do
-    return site_product(site, left, right, T)
+  left2 = (A[offset + 1], A[offset + 2])
+  right2 = (B[offset + 1], B[offset + 2])
+  return get!(algebra.local2_products[s], (left2, right2)) do
+    return site_product(site, left2, right2, T)
   end
 end
 
@@ -335,7 +334,9 @@ function scale_operator(c::T, A::AlgebraOperator{T,R}) where {T,R}
 end
 
 Base.:-(A::AlgebraOperator) = -1 * A
-Base.:-(A::AlgebraOperator, B::AlgebraOperator) = A + (-B)
+function Base.:-(A::AlgebraOperator{T,R}, B::AlgebraOperator{T,R}) where {T,R}
+  return AlgebraOperator{T,R}(A.algebra, add_scaled_terms!(copy(A.terms), -one(T), B.terms))
+end
 function Base.zero(A::AlgebraOperator{T,R}) where {T,R}
   return AlgebraOperator{T,R}(A.algebra, Dict{Monomial,T}())
 end
@@ -437,7 +438,11 @@ end
 
 Base.:*(A::AlgebraSuperoperator, c::Number) = c * A
 Base.:-(A::AlgebraSuperoperator) = -1 * A
-Base.:-(A::AlgebraSuperoperator, B::AlgebraSuperoperator) = A + (-B)
+function Base.:-(A::AlgebraSuperoperator{T,R}, B::AlgebraSuperoperator{T,R}) where {T,R}
+  return AlgebraSuperoperator{T,R}(
+    A.algebra, add_scaled_terms!(copy(A.terms), -one(T), B.terms)
+  )
+end
 Base.:(==)(A::AlgebraSuperoperator, B::AlgebraSuperoperator) = A.terms == B.terms
 Base.hash(A::AlgebraSuperoperator, h::UInt) = hash(A.terms, h)
 Base.iszero(A::AlgebraSuperoperator) = isempty(A.terms)
