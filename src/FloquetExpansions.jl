@@ -86,6 +86,7 @@ include("native/recurrence.jl")
 include("native/driver.jl")
 include("native/parameter_field.jl")
 include("native/realization.jl")
+include("native/normal_forms.jl")
 
 include("kraus/time_kernel.jl")
 include("kraus/no_jump_frame.jl")
@@ -103,8 +104,11 @@ include("completion/spectral.jl")
 include("completion/positive_completion.jl")
 
 export BlochFeshbach, HoriDeprit
-export BrillouinWigner,
+export BirkhoffNormalForm,
+  BlockDiagonal,
+  BrillouinWigner,
   Cayley,
+  CompositeGauge,
   DesCloizeaux,
   FloquetMagnus,
   GKSLNormalForm,

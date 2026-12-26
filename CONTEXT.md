@@ -60,6 +60,15 @@ The gauge defined by ``\langle 2 \tanh(\mathcal{K}/2) \rangle = 0``, setting the
 **Observable-aligned gauge**:
 The generalized Rahav gauge for a Hermitian observable ``O``, obtained from the van Vleck expansion by a static similarity ``\mathcal{W} = e^{\mathcal{S}}`` chosen order by order to eliminate the ``\operatorname{im}(\operatorname{ad}_O)`` component of ``\langle \mathcal{D}(O) \rangle - O`` in closed systems (enforcing ``[O, \langle \mathcal{D}(O) \rangle] = 0`` for bounded/discrete observables and exact ``\langle \mathcal{D}(O) \rangle = O`` for canonical `PhaseSpace` quadratures), and additionally cancelling the remaining ``\ker(\operatorname{ad}_O)`` defect in open systems via a trace-preserving, Hermiticity-preserving static superoperator so ``\langle \mathcal{D}^\dagger(O) \rangle = O``. Selected by `ObservableGauge(O)`.
 
+**Birkhoff normal form**:
+The static-similarity gauge that eliminates all non-resonant terms in ``\operatorname{im}(\operatorname{ad}_Q)`` of the effective generator with respect to a semisimple grading operator ``Q`` (defaulting to ``H_0``), so that ``[Q, \mathcal{G}_{\mathrm{eff}}] = 0`` through every retained order. Selected by `BirkhoffNormalForm()` or `BirkhoffNormalForm(Q)`.
+
+**Block-diagonal gauge**:
+The static-similarity gauge for a Hermitian projector ``P`` (``P^2 = P``) that eliminates couplings between ``P`` and ``Q = I - P`` in the effective Hamiltonian (Floquet Schrieffer–Wolff block diagonalization) or between the slow subspace ``P \rho P`` and its fast complement in a finite-level effective Liouvillian (Floquet adiabatic elimination). Selected by `BlockDiagonal(P)`.
+
+**Composite gauge**:
+The sequential composition of an inner gauge followed by an outer static-similarity gauge (``W = W_{\mathrm{outer}} W_{\mathrm{inner}}``). Selected by `CompositeGauge(outer, inner)`.
+
 **GKSL normal form**:
 The gauge whose micromotion is the van Vleck micromotion followed by a static similarity ``W = e^{S}``, with the order-``n`` static gauge ``S_n`` fixed by a normal-form condition on the dark Kossakowski quotient so that every truncation of the effective generator is of GKSL form. It has the van Vleck spectrum through the retained order and equals the van Vleck gauge wherever every ``S_n`` vanishes. Selected by `GKSLNormalForm`.
 _Avoid_: calling it a van Vleck expansion or a positive completion; it changes the retained coefficients, and completion never does.
