@@ -103,6 +103,8 @@ include("completion/positive_completion.jl")
 
 export BlochFeshbach, HoriDeprit
 export BrillouinWigner,
+  Cayley,
+  DesCloizeaux,
   FloquetMagnus,
   GKSLNormalForm,
   Gauge,

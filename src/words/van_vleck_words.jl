@@ -95,27 +95,6 @@ function log_series_nonlinear_terms!(
   return nonlinear
 end
 
-function connected_log_series(wave::Vector{Dict{Int,P}}, highest_power::Int) where {P}
-  static_factor = P[one(P)]
-  normalized = Dict{Int,P}[]
-  powers = Dict{Tuple{Int,Int},Dict{Int,P}}()
-  connected_log = Dict{Int,P}[]
-
-  for n in 1:highest_power
-    normalized_n = wave_times_static_factor(wave, static_factor, n)
-    nonlinear = log_series_nonlinear_terms!(powers, normalized, n)
-    static_part = get(nonlinear, 0, zero(P))
-    push!(static_factor, add_scaled!(zero(P), static_part, -1))
-    add_scaled!(series_entry!(normalized_n, 0), static_part, -1)
-    push!(normalized, normalized_n)
-    powers[(1, n)] = normalized_n
-    connected_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
-    push!(connected_log, add_periodic_scaled!(connected_log_n, nonlinear, 1))
-  end
-
-  return (; connected_log, static_factor)
-end
-
 function static_series_inverse(series::Vector{P}, highest_power::Int) where {P}
   inverse = P[one(P)]
   for n in 1:highest_power
@@ -142,12 +121,41 @@ function static_series_product(
   return result
 end
 
-function normalize_to_van_vleck(solution::BlochSolution{P}) where {P}
+function normalize_bloch_solution(
+  solution::BlochSolution{P}, functional::F, g_coeff::G
+) where {P,F,G}
   bloch_effective = solution.bloch_effective_generator
   highest_power = length(bloch_effective) - 1
-  (; connected_log, static_factor) = connected_log_series(
-    solution.wave_operator, highest_power
-  )
+  wave = solution.wave_operator
+
+  static_factor = P[one(P)]
+  normalized = Dict{Int,P}[]
+  powers = Dict{Tuple{Int,Int},Dict{Int,P}}()
+  connected_log = Dict{Int,P}[]
+
+  for n in 1:highest_power
+    normalized_n = wave_times_static_factor(wave, static_factor, n)
+    nonlinear_log = log_series_nonlinear_terms!(powers, normalized, n)
+
+    static_n = add_scaled!(zero(P), functional(normalized_n), -1)
+    for power in 2:n
+      weight = g_coeff(power)
+      iszero(weight) && continue
+      add_scaled!(static_n, functional(powers[(power, n)]), -weight)
+    end
+    push!(static_factor, static_n)
+
+    iszero(static_n) || add_scaled!(series_entry!(normalized_n, 0), static_n, 1)
+    push!(normalized, normalized_n)
+    powers[(1, n)] = normalized_n
+
+    connected_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
+    push!(connected_log, add_periodic_scaled!(connected_log_n, nonlinear_log, 1))
+  end
+
+  if all(iszero, @view static_factor[2:end])
+    return (; connected_log, effective=bloch_effective)
+  end
   inverse_static_factor = static_series_inverse(static_factor, highest_power)
   bloch_effective_times_static_factor = static_series_product(
     bloch_effective, static_factor, highest_power
@@ -158,95 +166,12 @@ function normalize_to_van_vleck(solution::BlochSolution{P}) where {P}
   return (; connected_log, effective)
 end
 
-function van_vleck_words(letters::Vector{Int}, order::Int)
+function bloch_gauge_words(
+  letters::Vector{Int}, order::Int, functional::F, g_coeff::G
+) where {F,G}
   P = WordPolynomial{Int,Rational{Int}}
   components = Dict{Int,P}(
     letter => word_letter(letter, Rational{Int}) for letter in letters
   )
-  return normalize_to_van_vleck(bloch_solution(components, order))
-end
-
-function wave_at_zero(wave::Vector{Dict{Int,P}}, highest_power::Int) where {P}
-  at_zero = P[one(P)]
-  for n in 1:highest_power
-    total = zero(P)
-    for polynomial in values(wave[n])
-      add_scaled!(total, polynomial, 1)
-    end
-    push!(at_zero, total)
-  end
-  return at_zero
-end
-
-function floquet_magnus_log_series(
-  wave::Vector{Dict{Int,P}}, static_factor::Vector{P}, highest_power::Int
-) where {P}
-  normalized = Dict{Int,P}[]
-  powers = Dict{Tuple{Int,Int},Dict{Int,P}}()
-  connected_log = Dict{Int,P}[]
-
-  for n in 1:highest_power
-    normalized_n = wave_times_static_factor(wave, static_factor, n)
-    add_scaled!(series_entry!(normalized_n, 0), static_factor[n + 1], 1)
-    nonlinear = log_series_nonlinear_terms!(powers, normalized, n)
-    push!(normalized, normalized_n)
-    powers[(1, n)] = normalized_n
-    connected_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
-    push!(connected_log, add_periodic_scaled!(connected_log_n, nonlinear, 1))
-  end
-
-  return connected_log
-end
-
-function normalize_to_floquet_magnus(solution::BlochSolution{P}) where {P}
-  bloch_effective = solution.bloch_effective_generator
-  highest_power = length(bloch_effective) - 1
-  omega_at_zero = wave_at_zero(solution.wave_operator, highest_power)
-  static_factor = static_series_inverse(omega_at_zero, highest_power)
-  connected_log = floquet_magnus_log_series(
-    solution.wave_operator, static_factor, highest_power
-  )
-  bloch_effective_times_static_factor = static_series_product(
-    bloch_effective, static_factor, highest_power
-  )
-  effective = static_series_product(
-    omega_at_zero, bloch_effective_times_static_factor, highest_power
-  )
-  return (; connected_log, effective)
-end
-
-function floquet_magnus_words(letters::Vector{Int}, order::Int)
-  P = WordPolynomial{Int,Rational{Int}}
-  components = Dict{Int,P}(
-    letter => word_letter(letter, Rational{Int}) for letter in letters
-  )
-  return normalize_to_floquet_magnus(bloch_solution(components, order))
-end
-
-function wave_log_series(wave::Vector{Dict{Int,P}}, highest_power::Int) where {P}
-  normalized = Dict{Int,P}[]
-  powers = Dict{Tuple{Int,Int},Dict{Int,P}}()
-  wave_log = Dict{Int,P}[]
-
-  for n in 1:highest_power
-    normalized_n = add_periodic_scaled!(Dict{Int,P}(), wave[n], 1)
-    nonlinear = log_series_nonlinear_terms!(powers, normalized, n)
-    push!(normalized, normalized_n)
-    powers[(1, n)] = normalized_n
-    wave_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
-    push!(wave_log, add_periodic_scaled!(wave_log_n, nonlinear, 1))
-  end
-
-  return wave_log
-end
-
-function brillouin_wigner_words(letters::Vector{Int}, order::Int)
-  P = WordPolynomial{Int,Rational{Int}}
-  components = Dict{Int,P}(
-    letter => word_letter(letter, Rational{Int}) for letter in letters
-  )
-  solution = bloch_solution(components, order)
-  highest_power = length(solution.bloch_effective_generator) - 1
-  connected_log = wave_log_series(solution.wave_operator, highest_power)
-  return (; connected_log, effective=solution.bloch_effective_generator)
+  return normalize_bloch_solution(bloch_solution(components, order), functional, g_coeff)
 end

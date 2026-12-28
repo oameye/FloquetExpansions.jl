@@ -99,18 +99,34 @@ Base.show(io::IO, expansion::FloquetExpansion) = show(io, MIME"text/plain"(), ex
 generator_phase(::PeriodicGenerator{SQA.QAdd}) = -im
 generator_phase(::PeriodicGenerator{SQA.SuperOperator}) = 1
 
-const LieTransformGauge = Union{VanVleck,FloquetMagnus}
-const SeriesGauge = Union{LieTransformGauge,BrillouinWigner}
-
 function floquet_expansion_impl(
+  generator::P, algorithm::A, order::Int, provenance::R
+) where {P<:PeriodicGenerator,A<:Union{HoriDeprit,BlochFeshbach},R<:FloquetProvenance}
+  return floquet_expansion_series(
+    gauge_series_kind(algorithm.gauge), generator, algorithm, order, provenance
+  )
+end
+
+function floquet_expansion_series(
+  ::Union{LieSeriesGauge,AssociativeSeriesGauge},
   generator::P,
-  algorithm::Union{HoriDeprit{<:SeriesGauge},BlochFeshbach{<:SeriesGauge}},
+  algorithm::A,
   order::Int,
   provenance::R,
-) where {P<:PeriodicGenerator,R<:FloquetProvenance}
+) where {P<:PeriodicGenerator,A<:Union{HoriDeprit,BlochFeshbach},R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
   generator isa PeriodicGenerator{SQA.QAdd} && require_hermitian_drive(generator)
   return lie_transform_expansion(generator, algorithm, order, provenance)
+end
+
+function floquet_expansion_series(
+  ::NonSeriesGauge, ::P, ::A, ::Int, ::R
+) where {P<:PeriodicGenerator,A<:ExpansionAlgorithm,R<:FloquetProvenance}
+  return throw(
+    ArgumentError(
+      "no Floquet expansion implementation for algorithm $(A) and generator $(P)"
+    ),
+  )
 end
 
 function floquet_expansion_impl(

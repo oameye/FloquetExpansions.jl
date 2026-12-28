@@ -140,6 +140,173 @@ true
 struct BrillouinWigner <: Gauge end
 
 """
+    DesCloizeaux()
+
+Select the des Cloizeaux gauge, defined by ``\\langle \\sinh \\mathcal{K} \\rangle = 0``,
+equivalently ``\\langle e^{\\mathcal{K}} \\rangle = \\langle e^{-\\mathcal{K}} \\rangle``.
+In terms of the Bloch wave operator ``\\Omega``, this selects the static factor
+``N = \\langle \\Omega^{-1} \\rangle^{1/2}``, giving micromotion
+``e^{\\mathcal{K}_{\\mathrm{dC}}} = \\Omega S_{\\mathrm{bi}}^{-1/2}`` and effective generator
+``\\mathcal{G}_{\\mathrm{dC}} = S_{\\mathrm{bi}}^{1/2} \\mathcal{B} S_{\\mathrm{bi}}^{-1/2}``
+with ``S_{\\mathrm{bi}} = \\langle \\Omega^{-1} \\rangle^{-1}``.
+
+For a Hamiltonian, ``S_{\\mathrm{bi}} = \\langle \\Omega^\\dagger \\Omega \\rangle`` is the
+overlap metric of the projected Floquet states, so `DesCloizeaux()` is des Cloizeaux's
+Hermitianization of [`BrillouinWigner`](@ref) (the polar orthonormalization that minimizes the
+chordal micromotion distance ``\\langle \\| e^{-i K(t)} - I \\|_{\\mathrm{HS}}^2 \\rangle``).
+For a Liouvillian, it is the trace-annihilating, Hermiticity-preserving biorthogonal
+generalization.
+
+`DesCloizeaux()` agrees identically with [`VanVleck`](@ref) through order ``\\omega_d^{-2}``
+and first differs at order ``\\omega_d^{-3}`` by
+``\\frac{1}{6}[\\langle (\\mathcal{K}_{\\mathrm{VV}}^{(1)})^3 \\rangle, \\mathcal{G}_0]``
+(or order ``\\omega_d^{-5}`` for purely monochromatic drives). Pass `DesCloizeaux()` inside
+[`BlochFeshbach`](@ref) or [`HoriDeprit`](@ref), or directly to [`floquet_expansion`](@ref)
+as shorthand for `HoriDeprit(DesCloizeaux())`. Both algorithms return the same retained
+coefficients.
+
+# Caveats
+
+- Because ``\\sinh \\mathcal{K}`` is nonlinear, `DesCloizeaux()` is an associative series
+  rather than a Lie series and breaks linked-cluster additivity starting at order
+  ``\\omega_d^{-3}``.
+- For a Liouvillian, it preserves trace annihilation and Hermiticity preservation at every
+  order, but can break GKSL form from order ``\\omega_d^{-3}`` onward even for a purely
+  unitary drive.
+
+# References
+
+The Hermitianized wave-operator construction follows [DesCloizeaux1960](@cite),
+[Kvaal2008](@cite), and [Bravyi2011](@cite). See also
+[Bloch/Feshbach projection](@ref bloch-feshbach-theory).
+
+# Examples
+
+```jldoctest
+julia> h = FockSpace(:cavity); a = Destroy(h, :a);
+
+julia> @variables ω::Real t::Real g::Real;
+
+julia> H = harmonics(a' * a + g * cos(ω * t) * (a + a'), ω, t);
+
+julia> dc_bf = floquet_expansion(H, BlochFeshbach(DesCloizeaux()), 4)
+FloquetExpansion{BlochFeshbach{DesCloizeaux}} of order 4
+
+julia> dc_hd = floquet_expansion(H, HoriDeprit(DesCloizeaux()), 4);
+
+julia> iszero(simplify(effective_generator(dc_bf) - effective_generator(dc_hd)))
+true
+```
+"""
+struct DesCloizeaux <: Gauge end
+
+"""
+    Cayley()
+
+Select the Cayley gauge, defined by ``\\langle 2 \\tanh(\\mathcal{K}/2) \\rangle = 0``.
+Writing ``\\mathcal{C}(t) = 2 \\tanh(\\mathcal{K}(t)/2) = 2(\\mathcal{M}(t) - 1)(\\mathcal{M}(t) + 1)^{-1}``,
+the micromotion map is the Cayley transform
+``\\mathcal{M}(t) = (1 + \\mathcal{C}(t)/2)(1 - \\mathcal{C}(t)/2)^{-1}`` with zero period
+average ``\\langle \\mathcal{C} \\rangle = 0``.
+
+Because ``2 \\tanh(x/2)`` is real and odd, `Cayley()` preserves Hermiticity for Hamiltonians
+and trace annihilation plus Hermiticity preservation for Liouvillians at every order. It
+agrees identically with [`VanVleck`](@ref) through order ``\\omega_d^{-2}`` and first differs
+at order ``\\omega_d^{-3}`` by
+``-\\frac{1}{12}[\\langle (\\mathcal{K}_{\\mathrm{VV}}^{(1)})^3 \\rangle, \\mathcal{G}_0]``
+(or order ``\\omega_d^{-5}`` for purely monochromatic drives).
+
+Pass `Cayley()` inside [`BlochFeshbach`](@ref) or [`HoriDeprit`](@ref), or directly to
+[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(Cayley())`. Both algorithms return
+the same retained coefficients.
+
+# Caveats
+
+- Because ``2 \\tanh(\\mathcal{K}/2)`` is nonlinear, `Cayley()` is an associative series
+  rather than a Lie series and breaks linked-cluster additivity starting at order
+  ``\\omega_d^{-3}``.
+- For a Liouvillian, it preserves trace annihilation and Hermiticity preservation at every
+  order, but can break GKSL form from order ``\\omega_d^{-3}`` onward even for a purely
+  unitary drive.
+
+# Examples
+
+```jldoctest
+julia> h = FockSpace(:cavity); a = Destroy(h, :a);
+
+julia> @variables ω::Real t::Real g::Real;
+
+julia> H = harmonics(a' * a + g * cos(ω * t) * (a + a'), ω, t);
+
+julia> cy_bf = floquet_expansion(H, BlochFeshbach(Cayley()), 4)
+FloquetExpansion{BlochFeshbach{Cayley}} of order 4
+
+julia> cy_hd = floquet_expansion(H, HoriDeprit(Cayley()), 4);
+
+julia> iszero(simplify(effective_generator(cy_bf) - effective_generator(cy_hd)))
+true
+```
+"""
+struct Cayley <: Gauge end
+
+abstract type GaugeSeriesKind end
+struct LieSeriesGauge <: GaugeSeriesKind end
+struct AssociativeSeriesGauge <: GaugeSeriesKind end
+struct NonSeriesGauge <: GaugeSeriesKind end
+
+abstract type GaugeFunctionKind end
+struct LinearGaugeFunction <: GaugeFunctionKind end
+struct NonlinearGaugeFunction <: GaugeFunctionKind end
+
+gauge_series_kind(::Gauge) = NonSeriesGauge()
+gauge_function_kind(::Gauge) = LinearGaugeFunction()
+gauge_time_origin(::Gauge) = 0
+gauge_harmonic_weight(::Gauge, m::Int) = m == 0 ? 1 // 1 : 0 // 1
+gauge_f_coeff(::Gauge, p::Int) = p == 1 ? 1 // 1 : 0 // 1
+gauge_g_coeff(::Gauge, p::Int) = (-1)^(p - 1) // p
+
+gauge_series_kind(::VanVleck) = LieSeriesGauge()
+
+gauge_series_kind(::FloquetMagnus) = LieSeriesGauge()
+gauge_time_origin(gauge::FloquetMagnus) = gauge.t0
+gauge_harmonic_weight(::FloquetMagnus, ::Int) = 1 // 1
+gauge_g_coeff(::FloquetMagnus, p::Int) = p == 1 ? 1 // 1 : 0 // 1
+
+gauge_series_kind(::BrillouinWigner) = AssociativeSeriesGauge()
+gauge_function_kind(::BrillouinWigner) = NonlinearGaugeFunction()
+gauge_f_coeff(::BrillouinWigner, p::Int) = 1 // factorial(p)
+gauge_g_coeff(::BrillouinWigner, p::Int) = p == 1 ? 1 // 1 : 0 // 1
+
+gauge_series_kind(::DesCloizeaux) = AssociativeSeriesGauge()
+gauge_function_kind(::DesCloizeaux) = NonlinearGaugeFunction()
+gauge_f_coeff(::DesCloizeaux, p::Int) = isodd(p) ? 1 // factorial(p) : 0 // 1
+gauge_g_coeff(::DesCloizeaux, p::Int) = p == 1 ? 1 // 1 : (-1)^(p - 1) // 2
+
+function cayley_f_coeff(p::Int)
+  p == 1 && return 1 // 1
+  iseven(p) && return 0 // 1
+  coeffs = Vector{Rational{Int}}(undef, p)
+  coeffs[1] = 1 // 1
+  for m in 2:p
+    if iseven(m)
+      coeffs[m] = 0 // 1
+    else
+      acc = 1 // factorial(m)
+      for k in 1:(m - 1)
+        acc -= (1 // (2 * factorial(k))) * coeffs[m - k]
+      end
+      coeffs[m] = acc
+    end
+  end
+  return coeffs[p]
+end
+
+gauge_series_kind(::Cayley) = AssociativeSeriesGauge()
+gauge_function_kind(::Cayley) = NonlinearGaugeFunction()
+gauge_f_coeff(::Cayley, p::Int) = cayley_f_coeff(p)
+gauge_g_coeff(::Cayley, p::Int) = (-1 // 2)^(p - 1)
+
+"""
     GKSLNormalForm(; negative=(), assumptions=())
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the
@@ -297,6 +464,17 @@ end
 
 BlochFeshbach() = BlochFeshbach(VanVleck())
 
+function apply_gauge_functional(G::PeriodicGenerator{T}, gauge::Gauge) where {T}
+  t0 = gauge_time_origin(gauge)
+  total = zero(T)
+  for (harmonic, component) in G.components
+    weight = gauge_harmonic_weight(gauge, harmonic)
+    iszero(weight) && continue
+    total = total + (weight * harmonic_phase(G.wd, harmonic, t0)) * component
+  end
+  return total
+end
+
 """
     antiderivative(X::PeriodicGenerator, gauge::Gauge) -> PeriodicGenerator
 
@@ -338,15 +516,22 @@ function antiderivative(G::PeriodicGenerator{T}, ::VanVleck) where {T}
   )
 end
 
-function antiderivative(G::PeriodicGenerator{T}, gauge::FloquetMagnus) where {T}
-  haskey(G.components, 0) && throw(ArgumentError("antiderivative requires zero average"))
-  components = Dict{Int,T}()
-  constant = zero(T)
-  for (harmonic, component) in G.components
-    integrated = (im // harmonic) * component
-    components[harmonic] = integrated
-    constant = constant - harmonic_phase(G.wd, harmonic, gauge.t0) * integrated
-  end
-  components[0] = constant
-  return periodic_generator(components, G.wd)
+function antiderivative(G::PeriodicGenerator{T}, gauge::Gauge) where {T}
+  return antiderivative_impl(gauge_function_kind(gauge), G, gauge)
+end
+
+function antiderivative_impl(
+  ::LinearGaugeFunction, G::PeriodicGenerator{T}, gauge::Gauge
+) where {T}
+  oscillatory = antiderivative(G, VanVleck())
+  constant = apply_gauge_functional(oscillatory, gauge)
+  return iszero(constant) ? oscillatory : oscillatory - constant
+end
+
+function antiderivative_impl(::NonlinearGaugeFunction, ::PeriodicGenerator, gauge::Gauge)
+  return throw(
+    ArgumentError(
+      "$(typeof(gauge)) fixes its integration constant nonlinearly across orders rather than through a single-order antiderivative",
+    ),
+  )
 end

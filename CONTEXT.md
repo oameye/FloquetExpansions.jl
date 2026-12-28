@@ -51,6 +51,12 @@ _Avoid_: calling Floquet–Magnus an expansion algorithm; it is a gauge that bot
 **Brillouin–Wigner gauge**:
 The Bloch wave-operator gauge defined by intermediate normalization ``\langle \Omega \rangle = 1``, equivalently ``\langle e^{\mathcal{K}} \rangle = 1``. Its effective generator is the Bloch effective generator ``\mathcal{B}`` and its micromotion generator is ``\mathcal{K}_{\mathrm{BW}} = \log \Omega``. It is phase independent and isospectral to the van Vleck gauge, but is not a Lie series, is generally non-Hermitian for Hamiltonians from order ``\omega_d^{-2}``, and breaks GKSL form for Liouvillians even under purely unitary driving. Selected by `BrillouinWigner()`.
 
+**Des Cloizeaux gauge**:
+The gauge defined by ``\langle \sinh \mathcal{K} \rangle = 0`` (equivalently ``\langle e^{\mathcal{K}} \rangle = \langle e^{-\mathcal{K}} \rangle``), giving static factor ``N = \langle \Omega^{-1} \rangle^{1/2}`` and effective generator ``S_{\mathrm{bi}}^{1/2} \mathcal{B} S_{\mathrm{bi}}^{-1/2}`` with ``S_{\mathrm{bi}} = \langle \Omega^{-1} \rangle^{-1}``. For Hamiltonians it equals des Cloizeaux's Hermitianization ``S^{1/2} H_{\mathrm{BW}} S^{-1/2}`` (``S = \langle \Omega^\dagger \Omega \rangle``); for Liouvillians it is the trace-annihilating, Hermiticity-preserving biorthogonal generalization. It agrees with the van Vleck gauge through order ``\omega_d^{-2}`` and first differs at order ``\omega_d^{-3}``. Selected by `DesCloizeaux()`.
+
+**Cayley gauge**:
+The gauge defined by ``\langle 2 \tanh(\mathcal{K}/2) \rangle = 0``, setting the period average of the Cayley transform ``\mathcal{C} = 2(\mathcal{M} - 1)(\mathcal{M} + 1)^{-1}`` to zero. It preserves Hermiticity for Hamiltonians and trace annihilation plus Hermiticity preservation for Liouvillians, agrees with the van Vleck gauge through order ``\omega_d^{-2}``, and first differs at order ``\omega_d^{-3}``. Selected by `Cayley()`.
+
 **GKSL normal form**:
 The gauge whose micromotion is the van Vleck micromotion followed by a static similarity ``W = e^{S}``, with the order-``n`` static gauge ``S_n`` fixed by a normal-form condition on the dark Kossakowski quotient so that every truncation of the effective generator is of GKSL form. It has the van Vleck spectrum through the retained order and equals the van Vleck gauge wherever every ``S_n`` vanishes. Selected by `GKSLNormalForm`.
 _Avoid_: calling it a van Vleck expansion or a positive completion; it changes the retained coefficients, and completion never does.

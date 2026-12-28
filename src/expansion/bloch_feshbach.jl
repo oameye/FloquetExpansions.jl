@@ -116,29 +116,42 @@ function word_product_series_terms!(
   return compiled
 end
 
-gauge_words(letters::Vector{Int}, order::Int, ::VanVleck) = van_vleck_words(letters, order)
-function gauge_words(letters::Vector{Int}, order::Int, ::FloquetMagnus)
-  return floquet_magnus_words(letters, order)
-end
-function gauge_words(letters::Vector{Int}, order::Int, ::BrillouinWigner)
-  return brillouin_wigner_words(letters, order)
+struct GaugeWordFunctional{G<:Gauge}
+  gauge::G
 end
 
-gauge_time_origin(::VanVleck) = 0
-gauge_time_origin(gauge::FloquetMagnus) = gauge.t0
+function (functional::GaugeWordFunctional)(series::Dict{Int,P}) where {P}
+  total = zero(P)
+  for (harmonic, polynomial) in series
+    weight = gauge_harmonic_weight(functional.gauge, harmonic)
+    iszero(weight) && continue
+    add_scaled!(total, polynomial, weight)
+  end
+  return total
+end
 
-function compile_lie_series_plan(support::Vector{Int}, order::Int, gauge::LieTransformGauge)
+struct GaugeGCoeff{G<:Gauge}
+  gauge::G
+end
+
+(coeff::GaugeGCoeff)(p::Int) = gauge_g_coeff(coeff.gauge, p)
+
+function compile_series_plan(
+  ::LieSeriesGauge, support::Vector{Int}, order::Int, gauge::Gauge
+)
   letters = sort!(unique(support))
-  words = gauge_words(letters, order, gauge)
+  words = bloch_gauge_words(letters, order, GaugeWordFunctional(gauge), GaugeGCoeff(gauge))
   table = LyndonBracketTable(letters, eltype(words.effective))
   connected_log = [lyndon_series_terms!(table, series) for series in words.connected_log]
   effective = [lyndon_terms!(table, polynomial) for polynomial in words.effective]
   return LieSeriesPlan(letters, table.brackets, connected_log, effective)
 end
 
-function compile_word_series_plan(support::Vector{Int}, order::Int, gauge::BrillouinWigner)
+function compile_series_plan(
+  ::AssociativeSeriesGauge, support::Vector{Int}, order::Int, gauge::Gauge
+)
   letters = sort!(unique(support))
-  words = gauge_words(letters, order, gauge)
+  words = bloch_gauge_words(letters, order, GaugeWordFunctional(gauge), GaugeGCoeff(gauge))
   table = AssociativeWordTable(letters)
   connected_log = [
     word_product_series_terms!(table, series) for series in words.connected_log
@@ -219,7 +232,7 @@ function assemble_evaluated_series(
   return (; micromotion_series, effective)
 end
 
-function evaluate_lie_series(
+function evaluate_series(
   plan::LieSeriesPlan{H}, components::AbstractDict{H,T}, phase::Number
 ) where {H,T}
   bracket_values = evaluate_lyndon_brackets(plan, components)
@@ -228,7 +241,7 @@ function evaluate_lie_series(
   )
 end
 
-function evaluate_word_series(
+function evaluate_series(
   plan::WordSeriesPlan{H}, components::AbstractDict{H,T}, phase::Number
 ) where {H,T}
   product_values = evaluate_word_products(plan, components)
@@ -260,41 +273,20 @@ function unshift_micromotion(
 end
 
 function lie_transform_expansion(
-  generator::P, algorithm::BlochFeshbach{<:LieTransformGauge}, order::Int, provenance::R
-) where {P<:PeriodicGenerator,R<:FloquetProvenance}
+  generator::P, algorithm::BlochFeshbach{G}, order::Int, provenance::R
+) where {G<:Gauge,P<:PeriodicGenerator,R<:FloquetProvenance}
   (; components, wd) = generator
   t0 = gauge_time_origin(algorithm.gauge)
-  plan = compile_lie_series_plan(collect(keys(generator)), order, algorithm.gauge)
+  plan = compile_series_plan(
+    gauge_series_kind(algorithm.gauge), collect(keys(generator)), order, algorithm.gauge
+  )
   shifted = shift_components(components, wd, t0)
-  (; micromotion_series, effective) = evaluate_lie_series(
+  (; micromotion_series, effective) = evaluate_series(
     plan, shifted, generator_phase(generator)
   )
   micromotion_components = P[
     periodic_generator(unshift_micromotion(series, wd, t0), wd) for
     series in micromotion_series
-  ]
-
-  return FloquetExpansion(
-    generator,
-    micromotion_components,
-    effective,
-    algorithm,
-    order,
-    Uncompleted(),
-    provenance,
-  )
-end
-
-function lie_transform_expansion(
-  generator::P, algorithm::BlochFeshbach{BrillouinWigner}, order::Int, provenance::R
-) where {P<:PeriodicGenerator,R<:FloquetProvenance}
-  (; components, wd) = generator
-  plan = compile_word_series_plan(collect(keys(generator)), order, algorithm.gauge)
-  (; micromotion_series, effective) = evaluate_word_series(
-    plan, components, generator_phase(generator)
-  )
-  micromotion_components = P[
-    periodic_generator(series, wd) for series in micromotion_series
   ]
 
   return FloquetExpansion(
