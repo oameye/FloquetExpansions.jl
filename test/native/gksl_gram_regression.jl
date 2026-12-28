@@ -24,9 +24,9 @@ function operator_residual(difference::SQA.QAdd, value::Real; include_identity::
   return residual
 end
 
-function agrees_with_gram(L, order, algorithm)
-  native = floquet_expansion(L, ω, t, GKSLNormalForm(; algorithm), order)
-  reference = floquet_expansion(L, ω, t, VanVleck(; algorithm), order)
+function agrees_with_gram(L, order, Alg)
+  native = floquet_expansion(L, ω, t, Alg(GKSLNormalForm()), order)
+  reference = floquet_expansion(L, ω, t, Alg(VanVleck()), order)
   frame = jump_basis(native)
   completed = positive_completion(reference, Gram(), frame)
   @test jump_basis(completed) == frame
@@ -46,7 +46,7 @@ end
   h = FockSpace(:gksl_gram_kerr)
   a = Destroy(h, :a)
   H = (1 // 2) * a' * a + (3 // 10) * a' * a * a' * a + (2 // 5) * (a + a') * cos(ω * t)
-  cases = ((HoriDeprit(), (4,)), (BlochFeshbach(), (3,)))
+  cases = ((HoriDeprit, (4,)), (BlochFeshbach, (3,)))
   for (algorithm, orders) in cases, order in orders
     L = hamiltonian_action(H) + (4 // 5) * dissipator(a)
     native, completed = agrees_with_gram(L, order, algorithm)
@@ -65,12 +65,12 @@ end
   σy = Pauli(qubit, :σ, 2)
   σz = Pauli(qubit, :σ, 3)
   σminus = (1 // 2) * (σx - im * σy)
-  hd = (HoriDeprit(), (4,))
+  hd = (HoriDeprit, (4,))
   models = (
-    ((1 // 2) * σz + (2 // 5) * cos(ω * t) * σx, (hd, (BlochFeshbach(), (2,)))),
+    ((1 // 2) * σz + (2 // 5) * cos(ω * t) * σx, (hd, (BlochFeshbach, (2,)))),
     (
       (1 // 2) * σz + (1 // 5) * σx + (2 // 5) * cos(ω * t) * σz,
-      (hd, (BlochFeshbach(), (3,))),
+      (hd, (BlochFeshbach, (3,))),
     ),
   )
   for (H, cases) in models, (algorithm, orders) in cases, order in orders

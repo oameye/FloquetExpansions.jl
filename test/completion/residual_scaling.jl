@@ -67,7 +67,7 @@ end
   for algorithm in (HoriDeprit(), BlochFeshbach()), N in 2:5
     errs = [
       let H = random_drive(MersenneTwister(0xF10), HN, D, 2, wd_symbol)
-        residual(floquet_expansion(H, VanVleck(; algorithm), N), H, wd, D)
+        residual(floquet_expansion(H, algorithm, N), H, wd, D)
       end for wd in wds
     ]
     @test fitslope(wds, errs) ≈ -(N - 1) atol = 0.1

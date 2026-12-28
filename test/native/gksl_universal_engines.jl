@@ -235,7 +235,7 @@ end
     (2 // 5) * (a_td + a_td') * cos(ω * t)
   L_td = hamiltonian_action(H_td) + (4 // 5 + (1 // 5) * cos(ω * t)) * dissipator(a_td)
   res_td = floquet_expansion(L_td, ω, t, GKSLNormalForm(), 5)
-  res_td_bf = floquet_expansion(L_td, ω, t, GKSLNormalForm(; algorithm=BlochFeshbach()), 5)
+  res_td_bf = floquet_expansion(L_td, ω, t, BlochFeshbach(GKSLNormalForm()), 5)
   @test all(
     same(effective_component(res_td, n), effective_component(res_td_bf, n)) for n in 0:4
   )

@@ -3,7 +3,7 @@ function with_completion(expansion::FloquetExpansion, completion::PositiveComple
     getfield(expansion, :generator),
     getfield(expansion, :micromotion_components),
     getfield(expansion, :effective_components),
-    getfield(expansion, :gauge),
+    getfield(expansion, :algorithm),
     getfield(expansion, :order),
     completion,
     getfield(expansion, :provenance),
@@ -50,30 +50,30 @@ function finalize_positive_completion(
 end
 
 function positive_completion_impl(
-  ::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::CompletionAlgorithm
-) where {G<:Gauge,P<:PeriodicGenerator,E,R<:FloquetProvenance}
+  ::FloquetExpansion{A,P,E,Uncompleted,R}, algorithm::CompletionAlgorithm
+) where {A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,R<:FloquetProvenance}
   return throw(
     ArgumentError("$(nameof(typeof(algorithm))) positive completion is not implemented yet")
   )
 end
 
 function positive_completion_impl(
-  ::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::CompletionAlgorithm, ::JumpBasis
-) where {G<:Gauge,P<:PeriodicGenerator,E,R<:FloquetProvenance}
+  ::FloquetExpansion{A,P,E,Uncompleted,R}, algorithm::CompletionAlgorithm, ::JumpBasis
+) where {A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,R<:FloquetProvenance}
   return throw(
     ArgumentError("$(nameof(typeof(algorithm))) positive completion is not implemented yet")
   )
 end
 
 function positive_completion_impl(
-  expansion::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::Gram
-) where {G<:Gauge,P<:PeriodicGenerator,E,R<:FloquetProvenance}
+  expansion::FloquetExpansion{A,P,E,Uncompleted,R}, algorithm::Gram
+) where {A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,R<:FloquetProvenance}
   return gram_positive_completion(expansion, automatic_jump_basis(expansion), algorithm)
 end
 
 function positive_completion_impl(
-  expansion::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::Gram, basis::JumpBasis
-) where {G<:Gauge,P<:PeriodicGenerator,E,R<:FloquetProvenance}
+  expansion::FloquetExpansion{A,P,E,Uncompleted,R}, algorithm::Gram, basis::JumpBasis
+) where {A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,R<:FloquetProvenance}
   return gram_positive_completion(expansion, basis, algorithm)
 end
 
@@ -120,7 +120,7 @@ julia> raw = floquet_expansion(hamiltonian_action(H) + γ * dissipator(σminus),
 julia> cartesian = JumpBasis(σx, σy, σz);
 
 julia> cp = positive_completion(raw, Gram(), cartesian)
-FloquetExpansion{VanVleck{HoriDeprit}} of order 3
+FloquetExpansion{HoriDeprit{VanVleck}} of order 3
 
 julia> kossakowski(cp)
 3×3 Matrix{SecondQuantizedAlgebra.Coeff}:

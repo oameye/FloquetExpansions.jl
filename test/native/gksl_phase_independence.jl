@@ -34,11 +34,11 @@ end
 @testset "GKSLNormalForm is independent of the drive phase" begin
   H0, a = driven_kerr(plain_cosine())
   Hφ, _ = driven_kerr(phased_cosine())
-  for algorithm in (HoriDeprit(), BlochFeshbach())
-    gauge = GKSLNormalForm(; algorithm)
+  for Alg in (HoriDeprit, BlochFeshbach)
+    algorithm = Alg(GKSLNormalForm())
     loss = (4 // 5) * dissipator(a)
-    plain = floquet_expansion(hamiltonian_action(H0) + loss, ω, t, gauge, 5)
-    phased = floquet_expansion(hamiltonian_action(Hφ) + loss, ω, t, gauge, 5)
+    plain = floquet_expansion(hamiltonian_action(H0) + loss, ω, t, algorithm, 5)
+    phased = floquet_expansion(hamiltonian_action(Hφ) + loss, ω, t, algorithm, 5)
     @test length(channels(plain)) == length(channels(phased)) == 2
     @test same(hamiltonian(plain), hamiltonian(phased))
     @test same(effective_generator(plain), effective_generator(phased))

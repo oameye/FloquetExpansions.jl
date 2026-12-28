@@ -407,13 +407,13 @@ function spectral_positive_completion(
 end
 
 function positive_completion_impl(
-  expansion::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::Spectral
-) where {G<:Gauge,P<:PeriodicGenerator,E,R<:FloquetProvenance}
+  expansion::FloquetExpansion{A,P,E,Uncompleted,R}, algorithm::Spectral
+) where {A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,R<:FloquetProvenance}
   return spectral_positive_completion(expansion, automatic_jump_basis(expansion), algorithm)
 end
 
 function positive_completion_impl(
-  expansion::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::Spectral, basis::JumpBasis
-) where {G<:Gauge,P<:PeriodicGenerator,E,R<:FloquetProvenance}
+  expansion::FloquetExpansion{A,P,E,Uncompleted,R}, algorithm::Spectral, basis::JumpBasis
+) where {A<:ExpansionAlgorithm,P<:PeriodicGenerator,E,R<:FloquetProvenance}
   return spectral_positive_completion(expansion, basis, algorithm)
 end

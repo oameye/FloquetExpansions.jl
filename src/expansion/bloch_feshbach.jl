@@ -127,7 +127,7 @@ function evaluate_lie_series(
 end
 
 function van_vleck_expansion(
-  generator::P, gauge::VanVleck{BlochFeshbach}, order::Int, provenance::R
+  generator::P, algorithm::BlochFeshbach{VanVleck}, order::Int, provenance::R
 ) where {P<:PeriodicGenerator,R<:FloquetProvenance}
   (; components, wd) = generator
   plan = compile_lie_series_plan(collect(keys(generator)), order)
@@ -139,6 +139,12 @@ function van_vleck_expansion(
   ]
 
   return FloquetExpansion(
-    generator, micromotion_components, effective, gauge, order, Uncompleted(), provenance
+    generator,
+    micromotion_components,
+    effective,
+    algorithm,
+    order,
+    Uncompleted(),
+    provenance,
   )
 end

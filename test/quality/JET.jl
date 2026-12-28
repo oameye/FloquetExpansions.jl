@@ -23,7 +23,7 @@ end
     generator, VanVleck(), 3
   )
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
-    generator, VanVleck(; algorithm=BlochFeshbach()), 3
+    generator, BlochFeshbach(), 3
   )
 
   liouvillian_generator = PeriodicGenerator(
@@ -38,7 +38,7 @@ end
     liouvillian_generator, VanVleck(), 2
   )
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
-    liouvillian_generator, VanVleck(; algorithm=BlochFeshbach()), 2
+    liouvillian_generator, BlochFeshbach(), 2
   )
 end
 

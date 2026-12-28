@@ -15,7 +15,7 @@ than a generator, or when no GKSL effective generator exists.
 ```@docs
 period_map
 PeriodMap
-floquet_expansion(::PeriodMap, ::VanVleck, ::Int)
+floquet_expansion(::PeriodMap, ::ExpansionAlgorithm, ::Int)
 PeriodMapExpansion
 ```
 

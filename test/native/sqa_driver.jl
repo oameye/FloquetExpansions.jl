@@ -20,7 +20,7 @@ end
   for dissipative in (false, true), algorithm in (BlochFeshbach(), HoriDeprit())
     G, _ = driven_kerr(dissipative)
     data = FE.native_expansion_data(algorithm, G, 3, 3)
-    reference = floquet_expansion(G, VanVleck(; algorithm), 4)
+    reference = floquet_expansion(G, algorithm, 4)
     @test all(iszero, data.recurrence.S)
     for n in 0:3
       @test data.recurrence.E[n + 1] ==

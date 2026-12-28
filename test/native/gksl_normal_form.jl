@@ -60,9 +60,9 @@ end
   H = (1 // 2) * σz + cos(ω * t) * σx + (1 // 3) * cos(2 * ω * t) * σy
   L = hamiltonian_action(H) + (1 // 5) * dissipator(σ(1, 2)) + (1 // 7) * dissipator(σz)
   N = 4
-  for algorithm in (HoriDeprit(), BlochFeshbach())
-    native = floquet_expansion(L, ω, t, GKSLNormalForm(; algorithm), N)
-    reference = floquet_expansion(L, ω, t, VanVleck(; algorithm), N)
+  for Alg in (HoriDeprit, BlochFeshbach)
+    native = floquet_expansion(L, ω, t, Alg(GKSLNormalForm()), N)
+    reference = floquet_expansion(L, ω, t, Alg(VanVleck()), N)
     A = graded_exp_minus_one(micromotion_series(reference, -1))
     B = graded_exp_minus_one(micromotion_series(native, 1))
     W = graded_sum(graded_sum(A, B), graded_product(A, B))
@@ -83,11 +83,11 @@ end
 
 @testset "GKSLNormalForm coincides with VanVleck wherever no static gauge is needed" begin
   H, a = kerr_hamiltonian()
-  for algorithm in (HoriDeprit(), BlochFeshbach()),
+  for Alg in (HoriDeprit, BlochFeshbach),
     generator in (H, hamiltonian_action(H) + (4 // 5) * dissipator(a))
 
-    native = floquet_expansion(generator, ω, t, GKSLNormalForm(; algorithm), 4)
-    reference = floquet_expansion(generator, ω, t, VanVleck(; algorithm), 4)
+    native = floquet_expansion(generator, ω, t, Alg(GKSLNormalForm()), 4)
+    reference = floquet_expansion(generator, ω, t, Alg(VanVleck()), 4)
     for n in 0:3
       @test same(effective_component(native, n), effective_component(reference, n))
     end
@@ -114,7 +114,7 @@ end
     @test eigmin(Hermitian(numeric)) >= -1e-12
   end
   @test_throws ArgumentError positive_completion(native, Gram())
-  bf = floquet_expansion(L, ω, t, GKSLNormalForm(; algorithm=BlochFeshbach()), 5)
+  bf = floquet_expansion(L, ω, t, BlochFeshbach(GKSLNormalForm()), 5)
   @test all(same(effective_component(bf, n), effective_component(native, n)) for n in 0:4)
 end
 

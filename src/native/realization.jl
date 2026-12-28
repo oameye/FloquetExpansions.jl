@@ -205,17 +205,20 @@ function native_finite_generator(
   return isempty(terms) ? zero(SQA.SuperOperator) : SQA.expand_completeness(sum(terms))
 end
 
+const GKSLAlgorithm = Union{HoriDeprit{<:GKSLNormalForm},BlochFeshbach{<:GKSLNormalForm}}
+
+with_van_vleck(::HoriDeprit) = HoriDeprit(VanVleck())
+with_van_vleck(::BlochFeshbach) = BlochFeshbach(VanVleck())
+
 function floquet_expansion_native(
   coefficients,
   generator::PeriodicGenerator{SQA.SuperOperator},
-  gauge::GKSLNormalForm,
+  algorithm::GKSLAlgorithm,
   order::Int,
   provenance::R,
 ) where {R<:FloquetProvenance}
   data = try
-    native_expansion_data(
-      coefficients, gauge.algorithm, generator, order - 1, NATIVE_GAUGE_DEGREE
-    )
+    native_expansion_data(coefficients, algorithm, generator, order - 1, NATIVE_GAUGE_DEGREE)
   catch error
     error isa NativePositivityError || rethrow()
     failed = error.failed_order > 0 ? error.failed_order + 1 : order
@@ -226,18 +229,19 @@ function floquet_expansion_native(
       ),
     )
   end
-  return native_floquet_expansion(data, generator, gauge, provenance, coefficients)
+  return native_floquet_expansion(data, generator, algorithm, provenance, coefficients)
 end
 
 function floquet_expansion_impl(
   generator::PeriodicGenerator{SQA.SuperOperator},
-  gauge::GKSLNormalForm,
+  algorithm::GKSLAlgorithm,
   order::Int,
   provenance::R,
 ) where {R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
+  gauge = algorithm.gauge
   coefficients = native_coefficients(generator, gauge.negative, gauge.assumptions)
-  return floquet_expansion_native(coefficients, generator, gauge, order, provenance)
+  return floquet_expansion_native(coefficients, generator, algorithm, order, provenance)
 end
 
 function native_hamiltonian_series(
@@ -252,7 +256,7 @@ end
 function native_floquet_expansion(
   data::NativeExpansionData,
   generator::PeriodicGenerator{SQA.SuperOperator},
-  gauge::GKSLNormalForm,
+  algorithm::GKSLAlgorithm,
   provenance::R,
   coefficients,
 ) where {R<:FloquetProvenance}
@@ -261,7 +265,7 @@ function native_floquet_expansion(
   wd = generator.wd
   lift = CoefficientLift(data.lowering, coefficients)
   effective = SQA.SuperOperator[lift_superoperator(lift, E) for E in data.recurrence.E]
-  harmonics = native_micromotion_harmonics(data, gauge.algorithm, N)
+  harmonics = native_micromotion_harmonics(data, algorithm, N)
   micromotion = PeriodicGenerator{SQA.SuperOperator}[
     lift_harmonics(lift, X, wd) for X in harmonics
   ]
@@ -284,21 +288,24 @@ function native_floquet_expansion(
     finite,
   )
   return FloquetExpansion(
-    generator, micromotion, effective, gauge, order, realization, provenance
+    generator, micromotion, effective, algorithm, order, realization, provenance
   )
 end
 
 function floquet_expansion_impl(
-  generator::PeriodicGenerator{SQA.QAdd}, gauge::GKSLNormalForm, order::Int, provenance::R
+  generator::PeriodicGenerator{SQA.QAdd},
+  algorithm::GKSLAlgorithm,
+  order::Int,
+  provenance::R,
 ) where {R<:FloquetProvenance}
   reference = floquet_expansion_impl(
-    generator, VanVleck(gauge.algorithm), order, provenance
+    generator, with_van_vleck(algorithm), order, provenance
   )
   return FloquetExpansion(
     generator,
     getfield(reference, :micromotion_components),
     getfield(reference, :effective_components),
-    gauge,
+    algorithm,
     order,
     Uncompleted(),
     provenance,

@@ -1,5 +1,7 @@
 # The van Vleck gauge carries a public expansion-algorithm selector
 
+> **Superseded by [ADR 0016](0016-expansion-algorithm-wraps-gauge.md).** The public algorithm selector remains, but `ExpansionAlgorithm` now wraps `Gauge` (`HoriDeprit(VanVleck())`, `BlochFeshbach(GKSLNormalForm())`) rather than gauges carrying an `algorithm` parameter.
+
 `VanVleck` is parameterized by an `ExpansionAlgorithm`, chosen as `VanVleck(; algorithm=...)` with `HoriDeprit()` as the default and `BlochFeshbach()` as the alternative. Both algorithms compute the same retained effective components and micromotion, so the selector changes cost and intermediate quantities, never the result. The selector is public because neither algorithm dominates. The evidence is steady-state runtime, the BenchmarkTools median of `floquet_expansion` on a prepared `PeriodicGenerator`, measured on 2026-09-26 with Julia 1.13.0 on the workloads of `benchmark/workflows.jl` plus a Pauli qubit:
 
 - On driven-qubit Hamiltonians the faster algorithm depends on the order and the harmonic content. At order 6 either wins, by at most a factor of 2. At order 10 Hori–Deprit is 11 times faster on the `NLevelSpace` qubit and 56 times faster on the Pauli qubit with harmonics ``0, \pm 1``.

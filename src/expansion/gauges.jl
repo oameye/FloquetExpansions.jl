@@ -1,89 +1,47 @@
 """
     Gauge
 
-Supertype of gauges that fix the free integration constant in [`antiderivative`](@ref).
+Supertype of gauges that fix the free integration constant in [`antiderivative`](@ref) and the
+static frame of a Floquet expansion.
+
+Pass a gauge inside an [`ExpansionAlgorithm`](@ref) such as `HoriDeprit(VanVleck())` or
+`BlochFeshbach(GKSLNormalForm())`, or pass a bare `Gauge` directly to [`floquet_expansion`](@ref)
+as shorthand for `HoriDeprit(gauge)`.
 """
 abstract type Gauge end
 
 """
     ExpansionAlgorithm
 
-Abstract selector for the algorithm that computes a Floquet expansion within a [`Gauge`](@ref).
+Abstract selector for the algorithm that computes a Floquet expansion in a chosen [`Gauge`](@ref).
 
 The gauge fixes which effective generator and micromotion [`floquet_expansion`](@ref) returns;
 the algorithm fixes only how they are computed, so algorithms for the same gauge return the same
-retained coefficients. They do differ in cost. Pass one through the gauge constructor, as in
-`VanVleck(; algorithm=BlochFeshbach())`. The implemented algorithms are [`HoriDeprit`](@ref) and
-[`BlochFeshbach`](@ref).
+retained coefficients while differing in cost. Each algorithm wraps a [`Gauge`](@ref) and
+defaults to [`VanVleck`](@ref): for example `HoriDeprit()`, `BlochFeshbach()`, or
+`BlochFeshbach(GKSLNormalForm())`.
 """
 abstract type ExpansionAlgorithm end
 
 """
-    HoriDeprit <: ExpansionAlgorithm
-
-Select the Hori–Deprit Lie-transform algorithm, which solves for the micromotion generator order by
-order through nested commutators of the drive harmonics.
-
-`HoriDeprit()` is the default algorithm of [`VanVleck`](@ref), so `VanVleck()` and
-`VanVleck(; algorithm=HoriDeprit())` select the same gauge. The construction is described in
-[High-frequency expansion](@ref high-frequency-expansion-theory).
-
-See also [`BlochFeshbach`](@ref).
-"""
-struct HoriDeprit <: ExpansionAlgorithm end
-
-"""
-    BlochFeshbach <: ExpansionAlgorithm
-
-Select the Bloch/Feshbach wave-operator algorithm. It solves Bloch's equation for the wave operator
-order by order and normalizes the result to the van Vleck micromotion and effective generator.
-
-For the same generator and `order`, the retained [`effective_component`](@ref) and
-[`micromotion`](@ref) coefficients equal those of [`HoriDeprit`](@ref). The construction is
-described in [Bloch/Feshbach projection](@ref bloch-feshbach-theory).
-
-# Examples
-
-```jldoctest
-julia> h = FockSpace(:cavity); a = Destroy(h, :a);
-
-julia> @variables ω::Real t::Real Δ::Real g::Real;
-
-julia> H = harmonics(Δ * (a' * a) + g * cos(ω * t) * (a' * a' + a * a), ω, t);
-
-julia> bf = floquet_expansion(H, VanVleck(; algorithm=BlochFeshbach()), 3);
-
-julia> hd = floquet_expansion(H, VanVleck(), 3);
-
-julia> iszero(simplify(effective_generator(bf) - effective_generator(hd)))
-true
-```
-"""
-struct BlochFeshbach <: ExpansionAlgorithm end
-
-"""
-    VanVleck(; algorithm=HoriDeprit())
+    VanVleck()
 
 Select the van Vleck gauge, ``\\langle \\mathcal{K} \\rangle = 0``. This gives the micromotion
 generator zero period average and makes the effective generator independent of the drive's
 initial phase. The condition fixes every retained effective and micromotion coefficient uniquely.
 
-`algorithm` selects the [`ExpansionAlgorithm`](@ref) that computes these coefficients without
-changing them: [`HoriDeprit`](@ref), the default, or [`BlochFeshbach`](@ref).
+`VanVleck()` is the default gauge of [`HoriDeprit`](@ref) and [`BlochFeshbach`](@ref). Passing
+`VanVleck()` directly to [`floquet_expansion`](@ref) is shorthand for `HoriDeprit(VanVleck())`.
 
 # References
 
 The van Vleck construction follows [VanVleck1929](@cite), and its Floquet-space formulation
 follows [Rahav2003](@cite), [Eckardt2015](@cite), and [Bukov2015](@cite).
 """
-struct VanVleck{A<:ExpansionAlgorithm} <: Gauge
-  algorithm::A
-end
-
-VanVleck(; algorithm::ExpansionAlgorithm=HoriDeprit()) = VanVleck(algorithm)
+struct VanVleck <: Gauge end
 
 """
-    GKSLNormalForm(; algorithm=HoriDeprit(), negative=(), assumptions=())
+    GKSLNormalForm(; negative=(), assumptions=())
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the
 van Vleck micromotion, chosen order by order so that every truncation of the effective generator
@@ -91,8 +49,9 @@ is of GKSL form and therefore completely positive. The effective generator keeps
 spectrum through the retained order, but its retained coefficients differ from those of
 [`VanVleck`](@ref) wherever the static gauge is nonzero. Without dissipation the two coincide.
 
-`algorithm` selects the [`ExpansionAlgorithm`](@ref) that computes these coefficients without
-changing them: [`HoriDeprit`](@ref), the default, or [`BlochFeshbach`](@ref).
+Pass `GKSLNormalForm()` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref) to choose the
+expansion algorithm, or pass it directly to [`floquet_expansion`](@ref) as shorthand for
+`HoriDeprit(GKSLNormalForm())`. Both algorithms produce the same effective coefficients.
 
 For a Liouvillian the result is read with [`effective_generator`](@ref), [`Lindbladian`](@ref),
 [`hamiltonian`](@ref), [`channels`](@ref) and [`kossakowski`](@ref), as after
@@ -176,23 +135,68 @@ julia> channels(x)[2]
 𝒟[a * a - 2 * a' * a] => (2(F^2)*κ*(χ^2)) / (ω^4)
 ```
 """
-struct GKSLNormalForm{
-  A<:ExpansionAlgorithm,N<:Tuple{Vararg{Symbolics.Num}},C<:Tuple{Vararg{Symbolics.Num}}
-} <: Gauge
-  algorithm::A
+struct GKSLNormalForm{N<:Tuple{Vararg{Symbolics.Num}},C<:Tuple{Vararg{Symbolics.Num}}} <:
+       Gauge
   negative::N
   assumptions::C
 end
 
-function GKSLNormalForm(;
-  algorithm::ExpansionAlgorithm=HoriDeprit(), negative=(), assumptions=()
-)
+function GKSLNormalForm(; negative=(), assumptions=())
   return GKSLNormalForm(
-    algorithm,
-    Tuple(Symbolics.Num(p) for p in negative),
-    Tuple(Symbolics.Num(a) for a in assumptions),
+    Tuple(Symbolics.Num(p) for p in negative), Tuple(Symbolics.Num(a) for a in assumptions)
   )
 end
+
+"""
+    HoriDeprit(gauge::Gauge=VanVleck()) <: ExpansionAlgorithm
+
+Select the Hori–Deprit Lie-transform algorithm, which solves for the micromotion generator order by
+order through nested commutators of the drive harmonics in `gauge`.
+
+`HoriDeprit()` defaults to [`VanVleck`](@ref), so `HoriDeprit()`, `HoriDeprit(VanVleck())`, and
+passing `VanVleck()` directly to [`floquet_expansion`](@ref) all run the same expansion. The
+construction is described in [High-frequency expansion](@ref high-frequency-expansion-theory).
+
+See also [`BlochFeshbach`](@ref).
+"""
+struct HoriDeprit{G<:Gauge} <: ExpansionAlgorithm
+  gauge::G
+end
+
+HoriDeprit() = HoriDeprit(VanVleck())
+
+"""
+    BlochFeshbach(gauge::Gauge=VanVleck()) <: ExpansionAlgorithm
+
+Select the Bloch/Feshbach wave-operator algorithm. It solves Bloch's equation for the wave operator
+order by order and normalizes the result to `gauge` (defaulting to [`VanVleck`](@ref)).
+
+For the same generator, gauge, and `order`, the retained [`effective_component`](@ref) and
+[`micromotion`](@ref) coefficients equal those of [`HoriDeprit`](@ref). The construction is
+described in [Bloch/Feshbach projection](@ref bloch-feshbach-theory).
+
+# Examples
+
+```jldoctest
+julia> h = FockSpace(:cavity); a = Destroy(h, :a);
+
+julia> @variables ω::Real t::Real Δ::Real g::Real;
+
+julia> H = harmonics(Δ * (a' * a) + g * cos(ω * t) * (a' * a' + a * a), ω, t);
+
+julia> bf = floquet_expansion(H, BlochFeshbach(), 3);
+
+julia> hd = floquet_expansion(H, HoriDeprit(), 3);
+
+julia> iszero(simplify(effective_generator(bf) - effective_generator(hd)))
+true
+```
+"""
+struct BlochFeshbach{G<:Gauge} <: ExpansionAlgorithm
+  gauge::G
+end
+
+BlochFeshbach() = BlochFeshbach(VanVleck())
 
 """
     antiderivative(X::PeriodicGenerator, gauge::Gauge) -> PeriodicGenerator
