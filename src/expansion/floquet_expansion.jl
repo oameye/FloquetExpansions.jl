@@ -119,6 +119,16 @@ function floquet_expansion_series(
 end
 
 function floquet_expansion_series(
+  ::StaticSimilarityGauge, generator::P, algorithm::A, order::Int, provenance::R
+) where {P<:PeriodicGenerator,A<:Union{HoriDeprit,BlochFeshbach},R<:FloquetProvenance}
+  order >= 1 || throw(ArgumentError("order must be >= 1"))
+  vv = floquet_expansion_impl(
+    generator, with_gauge(algorithm, VanVleck()), order, provenance
+  )
+  return apply_static_gauge(algorithm.gauge, vv, algorithm)
+end
+
+function floquet_expansion_series(
   ::NonSeriesGauge, ::P, ::A, ::Int, ::R
 ) where {P<:PeriodicGenerator,A<:ExpansionAlgorithm,R<:FloquetProvenance}
   return throw(

@@ -32,42 +32,11 @@ Lindblad generators is discussed in [Ikeda2021, Schnell2021](@cite).
 
 ## Choosing a gauge
 
-The effective generator and micromotion are a gauge-dependent split of the same evolution. The
-[`VanVleck`](@ref) gauge fixes the constant part of the micromotion generator by requiring
-
-```math
-\langle \mathcal{K}\rangle = 0.
-```
-
-This convention makes the effective generator independent of the initial phase used to describe
-the drive [Eckardt2015, Bukov2015, Goldman2014](@cite). The [`FloquetMagnus`](@ref) gauge
-instead anchors the micromotion at a reference time ``t_0`` by requiring
-``\mathcal{K}(t_0) = 0``, so ``\mathcal{M}(t_0) = I`` and the effective generator describes the
-stroboscopic one-period evolution starting at ``t_0``; its retained coefficients generally
-depend on ``t_0`` [Bukov2015](@cite). [`Gauge`](@ref) is the extension point for additional
-choices.
-
-```@docs
-Gauge
-```
-
-```@docs
-VanVleck
-FloquetMagnus
-BrillouinWigner
-DesCloizeaux
-Cayley
-ObservableGauge
-BirkhoffNormalForm
-BlockDiagonal
-CompositeGauge
-```
-
-A truncated van Vleck Liouvillian need not be completely positive. [`GKSLNormalForm`](@ref) is
-the gauge whose effective Liouvillian is of GKSL form at every order. Unlike
-[`positive_completion`](@ref), which keeps every retained coefficient, it changes them relative
-to [`VanVleck`](@ref) wherever a static gauge is needed; see
-[GKSL normal form](@ref gksl-normal-form-manual).
+The effective generator and micromotion are a gauge-dependent split of the same evolution.
+The default [`VanVleck`](@ref) gauge fixes ``\langle \mathcal{K} \rangle = 0`` for a
+phase-independent effective generator; stroboscopic, wave-operator, observable-aligned,
+normal-form, block-diagonal, composite, and GKSL-preserving gauges are documented in
+[Gauges](@ref gauges-manual) and [GKSL normal form](@ref gksl-normal-form-manual).
 
 ## Computing an expansion
 

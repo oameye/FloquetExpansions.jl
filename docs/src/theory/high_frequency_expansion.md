@@ -234,4 +234,6 @@ alternative formulations of the same class of effective-dynamics problem.
 Finally, formulas from different sources agree only after matching the Fourier sign, frequency or
 energy units, perturbative order, transformation convention, and integration constants. The
 zero-average van Vleck gauge is the phase-independent effective-frame convention used in the
-Floquet formulations of Goldman and Dalibard and Eckardt [Goldman2014, Eckardt2015](@cite).
+Floquet formulations of Goldman and Dalibard and Eckardt [Goldman2014, Eckardt2015](@cite). For
+the unified treatment of wave-operator, observable-aligned, normal-form, block-diagonal, and
+composite gauges, see [Floquet gauges](@ref floquet-gauges-theory).
