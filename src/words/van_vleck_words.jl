@@ -222,3 +222,31 @@ function floquet_magnus_words(letters::Vector{Int}, order::Int)
   )
   return normalize_to_floquet_magnus(bloch_solution(components, order))
 end
+
+function wave_log_series(wave::Vector{Dict{Int,P}}, highest_power::Int) where {P}
+  normalized = Dict{Int,P}[]
+  powers = Dict{Tuple{Int,Int},Dict{Int,P}}()
+  wave_log = Dict{Int,P}[]
+
+  for n in 1:highest_power
+    normalized_n = add_periodic_scaled!(Dict{Int,P}(), wave[n], 1)
+    nonlinear = log_series_nonlinear_terms!(powers, normalized, n)
+    push!(normalized, normalized_n)
+    powers[(1, n)] = normalized_n
+    wave_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
+    push!(wave_log, add_periodic_scaled!(wave_log_n, nonlinear, 1))
+  end
+
+  return wave_log
+end
+
+function brillouin_wigner_words(letters::Vector{Int}, order::Int)
+  P = WordPolynomial{Int,Rational{Int}}
+  components = Dict{Int,P}(
+    letter => word_letter(letter, Rational{Int}) for letter in letters
+  )
+  solution = bloch_solution(components, order)
+  highest_power = length(solution.bloch_effective_generator) - 1
+  connected_log = wave_log_series(solution.wave_operator, highest_power)
+  return (; connected_log, effective=solution.bloch_effective_generator)
+end

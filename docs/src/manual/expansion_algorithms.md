@@ -5,11 +5,9 @@ CurrentModule = FloquetExpansions
 # [Expansion algorithms](@id expansion-algorithms-manual)
 
 An [`ExpansionAlgorithm`](@ref) wraps the chosen [`Gauge`](@ref) (defaulting to
-[`VanVleck`](@ref)), so `HoriDeprit()` and `BlochFeshbach()` compute the same van Vleck
-expansion with different recurrences, `HoriDeprit(FloquetMagnus(t0))` and
-`BlochFeshbach(FloquetMagnus(t0))` compute the same Floquet–Magnus expansion, and
-`HoriDeprit(GKSLNormalForm())` and `BlochFeshbach(GKSLNormalForm())` do the same for the GKSL
-normal form.
+[`VanVleck`](@ref)), so `HoriDeprit` and `BlochFeshbach` compute the same expansion with
+different recurrences for every supported gauge (`VanVleck()`, `FloquetMagnus(t0)`,
+`BrillouinWigner()`, and `GKSLNormalForm()`).
 
 ```@docs
 ExpansionAlgorithm

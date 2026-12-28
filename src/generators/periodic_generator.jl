@@ -274,6 +274,17 @@ function SQA.commutator(L::PeriodicGenerator{T}, R::PeriodicGenerator{T}) where 
   return periodic_generator(out, L.wd)
 end
 
+function periodic_product(L::PeriodicGenerator{T}, R::PeriodicGenerator{T}) where {T}
+  check_frequency(L, R)
+  out = Dict{Int,T}()
+  for (left_harmonic, left) in L.components, (right_harmonic, right) in R.components
+    harmonic = left_harmonic + right_harmonic
+    term = component_product(left, right)
+    out[harmonic] = haskey(out, harmonic) ? out[harmonic] + term : term
+  end
+  return periodic_generator(out, L.wd)
+end
+
 """
     time_average(G::PeriodicGenerator) -> T
 

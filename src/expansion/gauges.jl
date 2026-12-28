@@ -85,6 +85,61 @@ end
 FloquetMagnus() = FloquetMagnus(0)
 
 """
+    BrillouinWigner()
+
+Select the energy-independent Brillouin–Wigner (Bloch) gauge, defined by Bloch's intermediate
+normalization ``\\langle \\Omega \\rangle = 1`` for the wave operator
+``\\Omega(t) = e^{\\mathcal{K}(t)}``, equivalently ``\\langle e^{\\mathcal{K}} \\rangle = 1``.
+
+The effective generator is the Bloch effective generator ``\\mathcal{B}`` and the micromotion
+generator is ``\\mathcal{K}_{\\mathrm{BW}} = \\log \\Omega``. Both are independent of the
+drive's initial phase and share the quasienergy spectrum of [`VanVleck`](@ref) through the
+similarity ``\\mathcal{B} = N \\mathcal{G}_{\\mathrm{VV}} N^{-1}`` with
+``N = \\langle e^{\\mathcal{K}_{\\mathrm{VV}}} \\rangle``.
+
+Pass `BrillouinWigner()` inside [`BlochFeshbach`](@ref) or [`HoriDeprit`](@ref), or directly
+to [`floquet_expansion`](@ref) as shorthand for `HoriDeprit(BrillouinWigner())`. Both
+algorithms return the same retained coefficients. The construction is described in
+[Bloch/Feshbach projection](@ref bloch-feshbach-theory).
+
+# Caveats
+
+- Because ``\\mathcal{B}`` and ``\\log \\Omega`` are associative series rather than Lie series,
+  they do not preserve linked-cluster additivity.
+- For a Hamiltonian, the effective Hamiltonian ``H_{\\mathrm{BW}} = i\\mathcal{B}`` is
+  generally non-Hermitian starting at order ``\\omega_d^{-2}`` (it is ``S``-pseudo-Hermitian
+  with metric ``S = \\langle \\Omega^\\dagger \\Omega \\rangle``).
+- For a Liouvillian, ``\\mathcal{L}_{\\mathrm{BW}}`` is trace-annihilating and
+  Hermiticity-preserving at every order, and its zero eigenmode is directly the period-averaged
+  steady state, but it generally breaks GKSL form from order ``\\omega_d^{-2}`` even for a
+  purely unitary drive and differs from `hamiltonian_action(H_BW)`.
+
+# References
+
+The wave-operator formulation follows [Bloch1958](@cite) and its Floquet high-frequency
+expansion follows [Mikami2016Brillouin](@cite).
+
+# Examples
+
+```jldoctest
+julia> h = FockSpace(:cavity); a = Destroy(h, :a);
+
+julia> @variables ω::Real t::Real g::Real;
+
+julia> H = harmonics(a' * a + g * cos(ω * t) * (a + a'), ω, t);
+
+julia> bw_bf = floquet_expansion(H, BlochFeshbach(BrillouinWigner()), 3)
+FloquetExpansion{BlochFeshbach{BrillouinWigner}} of order 3
+
+julia> bw_hd = floquet_expansion(H, HoriDeprit(BrillouinWigner()), 3);
+
+julia> iszero(simplify(effective_generator(bw_bf) - effective_generator(bw_hd)))
+true
+```
+"""
+struct BrillouinWigner <: Gauge end
+
+"""
     GKSLNormalForm(; negative=(), assumptions=())
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the

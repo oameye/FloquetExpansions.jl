@@ -100,10 +100,11 @@ generator_phase(::PeriodicGenerator{SQA.QAdd}) = -im
 generator_phase(::PeriodicGenerator{SQA.SuperOperator}) = 1
 
 const LieTransformGauge = Union{VanVleck,FloquetMagnus}
+const SeriesGauge = Union{LieTransformGauge,BrillouinWigner}
 
 function floquet_expansion_impl(
   generator::P,
-  algorithm::Union{HoriDeprit{<:LieTransformGauge},BlochFeshbach{<:LieTransformGauge}},
+  algorithm::Union{HoriDeprit{<:SeriesGauge},BlochFeshbach{<:SeriesGauge}},
   order::Int,
   provenance::R,
 ) where {P<:PeriodicGenerator,R<:FloquetProvenance}

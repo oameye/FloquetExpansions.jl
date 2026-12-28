@@ -10,6 +10,11 @@ function component_commutator(A::SQA.SuperOperator, B::SQA.SuperOperator)
   return SQA.expand_completeness(SQA.commutator(A, B))
 end
 
+component_product(A::SQA.QAdd, B::SQA.QAdd) = A * B
+function component_product(A::SQA.SuperOperator, B::SQA.SuperOperator)
+  return SQA.expand_completeness(SQA.compose(A, B))
+end
+
 """
     harmonics(L::Lindbladian, ω, t) -> PeriodicGenerator{SuperOperator}
     harmonics(S::SuperOperator, ω, t) -> PeriodicGenerator{SuperOperator}
