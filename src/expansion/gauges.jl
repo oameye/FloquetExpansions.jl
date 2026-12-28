@@ -41,6 +41,50 @@ follows [Rahav2003](@cite), [Eckardt2015](@cite), and [Bukov2015](@cite).
 struct VanVleck <: Gauge end
 
 """
+    FloquetMagnus(t0=0)
+
+Select the Floquet–Magnus gauge anchored at initial time `t0`, fixing the micromotion
+generator by ``\\mathcal{K}(t_0) = 0``. The effective generator is the stroboscopic generator
+of the one-period evolution starting at `t0`, related to [`VanVleck`](@ref) by the static
+similarity ``\\mathcal{G}_{\\mathrm{FM}}(t_0) = e^{\\mathcal{K}_{\\mathrm{VV}}(t_0)}
+\\mathcal{G}_{\\mathrm{VV}} e^{-\\mathcal{K}_{\\mathrm{VV}}(t_0)}``.
+
+Unlike [`VanVleck`](@ref), the retained effective-generator coefficients generally depend on
+`t0` (and therefore on the initial phase of the drive) from order ``\\omega_d^{-1}`` onward.
+`t0` may be a real number or a symbolic `Symbolics.Num` expression, and defaults to `0`.
+
+Pass `FloquetMagnus(t0)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref) to choose the
+expansion algorithm, or pass it directly to [`floquet_expansion`](@ref) as shorthand for
+`HoriDeprit(FloquetMagnus(t0))`. Both algorithms produce the same retained coefficients.
+
+# References
+
+The Floquet–Magnus expansion follows [Casas2001](@cite), [Blanes2009](@cite),
+[Bukov2015](@cite), and [Mikami2016Brillouin](@cite).
+
+# Examples
+
+```jldoctest
+julia> h = FockSpace(:cavity); a = Destroy(h, :a);
+
+julia> @variables ω::Real t::Real g::Real;
+
+julia> H = harmonics(a' * a + g * cos(ω * t) * (a + a'), ω, t);
+
+julia> fm = floquet_expansion(H, FloquetMagnus(), 3)
+FloquetExpansion{HoriDeprit{FloquetMagnus{Int64}}} of order 3
+
+julia> iszero(simplify(micromotion(fm)(0)))
+true
+```
+"""
+struct FloquetMagnus{T<:Union{Real,Symbolics.Num}} <: Gauge
+  t0::T
+end
+
+FloquetMagnus() = FloquetMagnus(0)
+
+"""
     GKSLNormalForm(; negative=(), assumptions=())
 
 Select the GKSL normal-form gauge for Liouvillian expansions. It adds a static similarity to the
@@ -237,4 +281,17 @@ function antiderivative(G::PeriodicGenerator{T}, ::VanVleck) where {T}
     ),
     G.wd,
   )
+end
+
+function antiderivative(G::PeriodicGenerator{T}, gauge::FloquetMagnus) where {T}
+  haskey(G.components, 0) && throw(ArgumentError("antiderivative requires zero average"))
+  components = Dict{Int,T}()
+  constant = zero(T)
+  for (harmonic, component) in G.components
+    integrated = (im // harmonic) * component
+    components[harmonic] = integrated
+    constant = constant - harmonic_phase(G.wd, harmonic, gauge.t0) * integrated
+  end
+  components[0] = constant
+  return periodic_generator(components, G.wd)
 end

@@ -16,7 +16,7 @@ end
   pauli = PauliSpace(:jet_expansion_algorithm)
   σx = Pauli(pauli, :sigma, 1)
   σz = Pauli(pauli, :sigma, 3)
-  @variables ω_bf::Real
+  @variables ω_bf::Real t0_bf::Real
   generator = PeriodicGenerator(Dict(0 => 1 * σz, 1 => 1 * σx, -1 => 1 * σx), ω_bf)
 
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
@@ -24,6 +24,15 @@ end
   )
   JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
     generator, BlochFeshbach(), 3
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, FloquetMagnus(), 3
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BlochFeshbach(FloquetMagnus()), 3
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) floquet_expansion(
+    generator, BlochFeshbach(FloquetMagnus(t0_bf)), 2
   )
 
   liouvillian_generator = PeriodicGenerator(

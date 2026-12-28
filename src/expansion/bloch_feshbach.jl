@@ -63,9 +63,17 @@ function lyndon_series_terms!(
   return compiled
 end
 
-function compile_lie_series_plan(support::Vector{Int}, order::Int)
+gauge_words(letters::Vector{Int}, order::Int, ::VanVleck) = van_vleck_words(letters, order)
+function gauge_words(letters::Vector{Int}, order::Int, ::FloquetMagnus)
+  return floquet_magnus_words(letters, order)
+end
+
+gauge_time_origin(::VanVleck) = 0
+gauge_time_origin(gauge::FloquetMagnus) = gauge.t0
+
+function compile_lie_series_plan(support::Vector{Int}, order::Int, gauge::LieTransformGauge)
   letters = sort!(unique(support))
-  words = van_vleck_words(letters, order)
+  words = gauge_words(letters, order, gauge)
   table = LyndonBracketTable(letters, eltype(words.effective))
   connected_log = [lyndon_series_terms!(table, series) for series in words.connected_log]
   effective = [lyndon_terms!(table, polynomial) for polynomial in words.effective]
@@ -126,16 +134,41 @@ function evaluate_lie_series(
   return (; micromotion_series, effective)
 end
 
-function van_vleck_expansion(
-  generator::P, algorithm::BlochFeshbach{VanVleck}, order::Int, provenance::R
+function shift_components(
+  components::Dict{Int,T}, wd::Symbolics.Num, t0::Union{Real,Symbolics.Num}
+) where {T}
+  iszero(t0) && return components
+  return Dict{Int,T}(
+    harmonic => harmonic_phase(wd, harmonic, t0) * component for
+    (harmonic, component) in components
+  )
+end
+
+function unshift_micromotion(
+  series::Dict{Int,T}, wd::Symbolics.Num, t0::Union{Real,Symbolics.Num}
+) where {T}
+  iszero(t0) && return series
+  out = Dict{Int,T}()
+  for (harmonic, component) in series
+    shifted = SQA.simplify(harmonic_phase(wd, -harmonic, t0) * component)
+    iszero(shifted) || (out[harmonic] = shifted)
+  end
+  return out
+end
+
+function lie_transform_expansion(
+  generator::P, algorithm::BlochFeshbach{<:LieTransformGauge}, order::Int, provenance::R
 ) where {P<:PeriodicGenerator,R<:FloquetProvenance}
   (; components, wd) = generator
-  plan = compile_lie_series_plan(collect(keys(generator)), order)
+  t0 = gauge_time_origin(algorithm.gauge)
+  plan = compile_lie_series_plan(collect(keys(generator)), order, algorithm.gauge)
+  shifted = shift_components(components, wd, t0)
   (; micromotion_series, effective) = evaluate_lie_series(
-    plan, components, generator_phase(generator)
+    plan, shifted, generator_phase(generator)
   )
   micromotion_components = P[
-    periodic_generator(series, wd) for series in micromotion_series
+    periodic_generator(unshift_micromotion(series, wd, t0), wd) for
+    series in micromotion_series
   ]
 
   return FloquetExpansion(

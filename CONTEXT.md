@@ -42,7 +42,11 @@ _Avoid_: treating van Vleck as a method applied in some other gauge; it is the g
 The effective generator and the micromotion generator of the van Vleck gauge, taken together. The zero-average condition fixes the pair uniquely, which is why every expansion algorithm for that gauge must return it.
 
 **Gauge**:
-The convention fixing the free integration constant of the micromotion generator, and with it which effective generator and micromotion a Floquet expansion represents. The van Vleck gauge requires the micromotion generator to have zero period average.
+The convention fixing the free integration constant of the micromotion generator, and with it which effective generator and micromotion a Floquet expansion represents. The van Vleck gauge requires the micromotion generator to have zero period average; the Floquet–Magnus gauge anchored at ``t_0`` requires the micromotion generator to vanish at ``t_0``.
+
+**Floquet–Magnus gauge**:
+The stroboscopic gauge anchored at an initial time ``t_0`` by ``\mathcal{K}(t_0) = 0``. Its effective generator is the logarithm of the one-period evolution starting at ``t_0``, related to the van Vleck effective generator by the static similarity ``e^{\mathcal{K}_{\mathrm{VV}}(t_0)} \mathcal{G}_{\mathrm{VV}} e^{-\mathcal{K}_{\mathrm{VV}}(t_0)}``, and depends on ``t_0`` (the drive's initial phase). Selected by `FloquetMagnus(t0)` (defaulting to `t0 = 0`).
+_Avoid_: calling Floquet–Magnus an expansion algorithm; it is a gauge that both `HoriDeprit` and `BlochFeshbach` compute.
 
 **GKSL normal form**:
 The gauge whose micromotion is the van Vleck micromotion followed by a static similarity ``W = e^{S}``, with the order-``n`` static gauge ``S_n`` fixed by a normal-form condition on the dark Kossakowski quotient so that every truncation of the effective generator is of GKSL form. It has the van Vleck spectrum through the retained order and equals the van Vleck gauge wherever every ``S_n`` vanishes. Selected by `GKSLNormalForm`.

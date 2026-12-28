@@ -105,6 +105,36 @@ of ``\partial_\tau`` on the zero-average subspace is
 so that ``\langle\mathcal{K}\rangle=0``. This is the zero-average convention used in the standard
 Floquet effective-frame constructions [Goldman2014, Eckardt2015](@cite).
 
+The Floquet--Magnus gauge anchored at an initial time ``t_0`` instead fixes the free integration
+constant so that ``\mathcal{K}(t_0)=0``:
+
+~~~math
+(\partial_\tau^{-1}X)_0=-\sum_{m\ne0}\frac{i}{m}X_m e^{-im\omega t_0}.
+~~~
+
+Because the micromotion map reduces to the identity at ``t_0``, the effective generator is the
+stroboscopic generator over one period starting at ``t_0`` and is related to the van Vleck pair by
+the static similarity
+
+~~~math
+\mathcal{G}_{\mathrm{FM}}(t_0)
+=e^{\mathcal{K}_{\mathrm{VV}}(t_0)}\mathcal{G}_{\mathrm{VV}}e^{-\mathcal{K}_{\mathrm{VV}}(t_0)},
+\qquad
+e^{\mathcal{K}_{\mathrm{FM}}(t)}
+=e^{\mathcal{K}_{\mathrm{VV}}(t)}e^{-\mathcal{K}_{\mathrm{VV}}(t_0)}.
+~~~
+
+The two effective generators share the same quasienergy spectrum, while the retained coefficients of
+``\mathcal{G}_{\mathrm{FM}}(t_0)`` depend explicitly on ``t_0`` (and hence on the initial phase of
+the drive) from order ``\omega^{-1}`` onward [Casas2001, Blanes2009, Bukov2015,
+Mikami2016Brillouin](@cite). For a Hamiltonian at leading nontrivial order,
+
+~~~math
+H_{\mathrm{FM}}^{(1)}(t_0)
+=\sum_{m>0}\frac{[H_{-m},H_m]}{m}
++\sum_{m\ne0}\frac{[H_m,H_0]}{m}e^{-im\omega t_0}.
+~~~
+
 ## Leading terms
 
 The period average is common to both algebras,

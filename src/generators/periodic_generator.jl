@@ -350,15 +350,20 @@ function LinearAlgebra.ishermitian(G::PeriodicGenerator{SQA.QAdd})
   return true
 end
 
-"""
-    (G::PeriodicGenerator)(t::Symbolics.Num) -> T
+function harmonic_phase(wd::Symbolics.Num, harmonic::Int, t::Union{Real,Symbolics.Num})
+  (iszero(harmonic) || iszero(t)) && return 1
+  return SQA.expim(-harmonic * wd * t)
+end
 
-Evaluate `G` at symbolic time `t` by reconstructing it from its Fourier components. The
-return value has the component type of `G`.
 """
-function (G::PeriodicGenerator{T})(t::Symbolics.Num) where {T}
+    (G::PeriodicGenerator)(t::Union{Real,Symbolics.Num}) -> T
+
+Evaluate `G` at numeric or symbolic time `t` by reconstructing it from its Fourier components.
+The return value has the component type of `G`.
+"""
+function (G::PeriodicGenerator{T})(t::Union{Real,Symbolics.Num}) where {T}
   return sum(
-    SQA.expim(-harmonic * G.wd * t) * component for (harmonic, component) in G.components;
+    harmonic_phase(G.wd, harmonic, t) * component for (harmonic, component) in G.components;
     init=zero(T),
   )
 end

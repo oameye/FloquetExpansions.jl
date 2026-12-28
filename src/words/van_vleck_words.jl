@@ -165,3 +165,60 @@ function van_vleck_words(letters::Vector{Int}, order::Int)
   )
   return normalize_to_van_vleck(bloch_solution(components, order))
 end
+
+function wave_at_zero(wave::Vector{Dict{Int,P}}, highest_power::Int) where {P}
+  at_zero = P[one(P)]
+  for n in 1:highest_power
+    total = zero(P)
+    for polynomial in values(wave[n])
+      add_scaled!(total, polynomial, 1)
+    end
+    push!(at_zero, total)
+  end
+  return at_zero
+end
+
+function floquet_magnus_log_series(
+  wave::Vector{Dict{Int,P}}, static_factor::Vector{P}, highest_power::Int
+) where {P}
+  normalized = Dict{Int,P}[]
+  powers = Dict{Tuple{Int,Int},Dict{Int,P}}()
+  connected_log = Dict{Int,P}[]
+
+  for n in 1:highest_power
+    normalized_n = wave_times_static_factor(wave, static_factor, n)
+    add_scaled!(series_entry!(normalized_n, 0), static_factor[n + 1], 1)
+    nonlinear = log_series_nonlinear_terms!(powers, normalized, n)
+    push!(normalized, normalized_n)
+    powers[(1, n)] = normalized_n
+    connected_log_n = add_periodic_scaled!(Dict{Int,P}(), normalized_n, 1)
+    push!(connected_log, add_periodic_scaled!(connected_log_n, nonlinear, 1))
+  end
+
+  return connected_log
+end
+
+function normalize_to_floquet_magnus(solution::BlochSolution{P}) where {P}
+  bloch_effective = solution.bloch_effective_generator
+  highest_power = length(bloch_effective) - 1
+  omega_at_zero = wave_at_zero(solution.wave_operator, highest_power)
+  static_factor = static_series_inverse(omega_at_zero, highest_power)
+  connected_log = floquet_magnus_log_series(
+    solution.wave_operator, static_factor, highest_power
+  )
+  bloch_effective_times_static_factor = static_series_product(
+    bloch_effective, static_factor, highest_power
+  )
+  effective = static_series_product(
+    omega_at_zero, bloch_effective_times_static_factor, highest_power
+  )
+  return (; connected_log, effective)
+end
+
+function floquet_magnus_words(letters::Vector{Int}, order::Int)
+  P = WordPolynomial{Int,Rational{Int}}
+  components = Dict{Int,P}(
+    letter => word_letter(letter, Rational{Int}) for letter in letters
+  )
+  return normalize_to_floquet_magnus(bloch_solution(components, order))
+end
