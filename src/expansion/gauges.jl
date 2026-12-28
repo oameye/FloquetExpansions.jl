@@ -249,6 +249,68 @@ true
 """
 struct Cayley <: Gauge end
 
+"""
+    ObservableGauge(observable) <: Gauge
+
+Select the observable-aligned Floquet gauge (generalized Rahav gauge) for a Hermitian
+`observable`. Starting from the [`VanVleck`](@ref) expansion, it applies a static similarity
+``\\mathcal{W} = e^{\\mathcal{S}}`` chosen order by order to eliminate the
+``\\operatorname{im}(\\operatorname{ad}_O)`` component of the time-averaged dressed observable
+``\\langle \\mathcal{D}(O) \\rangle - O`` in closed systems, or the full Heisenberg-picture
+defect ``\\langle \\mathcal{D}^\\dagger(O) \\rangle - O`` in open systems.
+
+- For bounded or discrete closed-system observables (involutory operators such as Pauli
+  matrices, diagonal `NLevelSpace` operators, `SpinSpace` axis operators, `FockSpace` number
+  operators, and tensor-product combinations), the gauge enforces
+  ``[O, \\langle \\mathcal{D}(O) \\rangle] = 0`` cutoff-free to every retained order, removing
+  all eigenbasis tilt while keeping ``H_{\\mathrm{eff}}`` Hermitian.
+- For canonical `PhaseSpace` coordinates ``x`` or ``p``, ``\\operatorname{ad}_O`` is
+  surjective on polynomials, so the same principle enforces the exact Rahav condition
+  ``\\langle \\mathcal{D}(O) \\rangle = O`` to every retained order.
+- For open systems (`SuperOperator` or `Lindbladian`), a trace-preserving,
+  Hermiticity-preserving static superoperator ``\\mathcal{S}`` lifts finite-dimensional
+  shrinkage and enforces ``\\langle \\mathcal{D}^\\dagger(O) \\rangle = O`` directly on single-site
+  `PauliSpace`, `NLevelSpace`, `FockSpace` number, and `PhaseSpace` quadrature observables.
+
+Pass `ObservableGauge(O)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly
+to [`floquet_expansion`](@ref) as shorthand for `HoriDeprit(ObservableGauge(O))`.
+
+# References
+
+The canonical-coordinate formulation is introduced in [Rahav2003](@cite).
+
+# Examples
+
+```jldoctest
+julia> h = PauliSpace(:q); σx = Pauli(h, :σ, 1); σz = Pauli(h, :σ, 3);
+
+julia> @variables ω::Real t::Real;
+
+julia> H = (1 // 2) * σz + (1 // 3) * σx + cos(ω * t) * (σx + σz);
+
+julia> ex = floquet_expansion(H, ω, t, ObservableGauge(σz), 3);
+
+julia> ex isa FloquetExpansion{HoriDeprit{ObservableGauge}}
+true
+```
+"""
+struct ObservableGauge <: Gauge
+  observable::SQA.QAdd
+  function ObservableGauge(observable::SQA.QAdd)
+    op = SQA.simplify(observable)
+    iszero(op) &&
+      throw(ArgumentError("ObservableGauge requires a nonzero Hermitian observable"))
+    iszero(SQA.simplify(op - adjoint(op))) ||
+      throw(ArgumentError("ObservableGauge requires a Hermitian observable"))
+    length(op) == 1 &&
+      isempty(first(op)[1].ops) &&
+      throw(ArgumentError("ObservableGauge requires a non-scalar Hermitian observable"))
+    return new(op)
+  end
+end
+
+ObservableGauge(observable::OperatorExpression) = ObservableGauge(qadd(observable))
+
 abstract type GaugeSeriesKind end
 struct LieSeriesGauge <: GaugeSeriesKind end
 struct AssociativeSeriesGauge <: GaugeSeriesKind end
