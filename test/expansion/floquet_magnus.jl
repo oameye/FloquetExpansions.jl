@@ -187,8 +187,11 @@ end
   @test fm_vanishes(effective_component(leading, 0) - H[0])
   @test iszero(micromotion(leading))
 
-  bad = PeriodicGenerator(Dict(1 => σx, -1 => σy), ω_fm_alg)
-  @test_throws ArgumentError floquet_expansion(bad, FloquetMagnus(), 2)
+  nonherm = PeriodicGenerator(Dict(1 => σx, -1 => σy), ω_fm_alg)
+  @test fm_vanishes(
+    effective_component(floquet_expansion(nonherm, HoriDeprit(FloquetMagnus()), 2), 1) -
+    effective_component(floquet_expansion(nonherm, BlochFeshbach(FloquetMagnus()), 2), 1),
+  )
   @test_throws ArgumentError floquet_expansion(H, FloquetMagnus(), 0)
 end
 

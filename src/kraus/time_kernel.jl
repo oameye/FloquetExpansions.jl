@@ -79,11 +79,11 @@ function conjugate_kernel(
 ) where {X}
   terms = Dict{KernelKey,X}()
   for ((order, period, monomial), value) in kernel.terms, (n, A) in pairs(left)
-    order + n - 1 <= R || continue
+    (order + n - 1 <= R && !iszero(A)) || continue
     Avalue = A * value
     for (m, B) in pairs(right)
       total = order + n + m - 2
-      total <= R || continue
+      (total <= R && !iszero(B)) || continue
       accumulate!(terms, (total, period, monomial), Avalue * B)
     end
   end

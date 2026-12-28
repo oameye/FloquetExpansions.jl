@@ -45,15 +45,15 @@ isometry: the map is trace preserving because the jump records exhaust every his
 
 ## No-jump Floquet frame
 
-The no-jump evolution is the Floquet problem of the non-Hermitian generator ``Q``. Its van Vleck
-expansion gives
+The no-jump evolution is the Floquet problem of the non-Hermitian generator ``Q``. Any
+``t_0 = 0`` ``(L, f)`` gauge gives
 
 ```math
 U_0(t,s)=\mathcal P(\omega_dt)\,e^{(t-s)Q_{\rm eff}}\,\mathcal P(\omega_ds)^{-1},
 ```
 
-with a periodic ``\mathcal P`` whose logarithm has zero period average. The Hori--Deprit and
-Bloch/Feshbach algorithms return the same pair. A jump amplitude then reads
+with a periodic ``\mathcal P`` and static ``Q_{\rm eff}``. The Hori--Deprit and Bloch/Feshbach
+algorithms return the same pair for each gauge. A jump amplitude then reads
 
 ```math
 K=\mathcal P(0)\,e^{(T-t_q)Q_{\rm eff}}\tilde L_{a_q}(t_q)\cdots
@@ -63,7 +63,14 @@ K=\mathcal P(0)\,e^{(T-t_q)Q_{\rm eff}}\tilde L_{a_q}(t_q)\cdots
 ```
 
 Between jumps the evolution is static, so only the transported jumps ``\tilde L_a`` carry
-harmonics.
+harmonics. Changing the no-jump gauge replaces ``(\mathcal P, Q_{\rm eff})`` by
+``(\mathcal P W, W^{-1} Q_{\rm eff} W)`` for an invertible formal series ``W`` in ``1/\omega_d``.
+Because every ``q``-jump amplitude is truncated to total order ``R = N - q`` before squaring,
+adjacent factors ``W W^{-1}`` cancel telescopically at every retained order: the resulting
+`PeriodMapExpansion` is strictly gauge invariant. In particular, `BlochFeshbach(FloquetMagnus())`
+fixes ``\mathcal P(0) = I`` directly without computing a kick logarithm, and
+`BlochFeshbach(BrillouinWigner())` likewise skips nonlinear kick normalizations inside the
+no-jump recurrence.
 
 ## Truncation and jump-time integrals
 
