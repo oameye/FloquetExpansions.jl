@@ -23,8 +23,9 @@ generator of the micromotion map. The package provides the [`VanVleck`](@ref) ga
 [Casas2001, Blanes2009, Bukov2015](@cite), the wave-operator [`BrillouinWigner`](@ref),
 [`DesCloizeaux`](@ref), and [`Cayley`](@ref) gauges
 [Bloch1958, DesCloizeaux1960, Mikami2016Brillouin](@cite), the observable-aligned
-[`ObservableGauge`](@ref) [Rahav2003](@cite), and, for open systems, the
-[`GKSLNormalForm`](@ref) gauge.
+[`ObservableGauge`](@ref) [Rahav2003](@cite), the structural normal-form gauges
+[`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), and [`CompositeGauge`](@ref), and, for
+open systems, the [`GKSLNormalForm`](@ref) gauge.
 Hamiltonian and Liouvillian inputs use the same expansion algorithms once they have been
 expressed as [`PeriodicGenerator`](@ref) values; the corresponding extension to periodic
 Lindblad generators is discussed in [Ikeda2021, Schnell2021](@cite).
@@ -57,6 +58,9 @@ BrillouinWigner
 DesCloizeaux
 Cayley
 ObservableGauge
+BirkhoffNormalForm
+BlockDiagonal
+CompositeGauge
 ```
 
 A truncated van Vleck Liouvillian need not be completely positive. [`GKSLNormalForm`](@ref) is

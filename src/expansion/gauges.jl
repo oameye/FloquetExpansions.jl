@@ -311,6 +311,144 @@ end
 
 ObservableGauge(observable::OperatorExpression) = ObservableGauge(qadd(observable))
 
+"""
+    BirkhoffNormalForm() <: Gauge
+    BirkhoffNormalForm(grading) <: Gauge
+
+Select the Birkhoff–Gustavson normal-form gauge for a semisimple grading operator `grading`
+(defaulting to the unperturbed period-averaged Hamiltonian ``H_0``). Starting from the
+[`VanVleck`](@ref) expansion, it applies a static similarity order by order to eliminate all
+non-resonant terms in ``\\operatorname{im}(\\operatorname{ad}_{\\text{grading}})``, yielding an
+effective generator that commutes with `grading` to every retained order.
+
+Supported gradings are linear combinations of bosonic number operators (`FockSpace`), axis
+operators (`SpinSpace`, `PauliSpace`), and diagonal `NLevelSpace` operators, including tensor
+products. Resonant terms with vanishing ``H_0`` eigenvalue throw an `ArgumentError`.
+
+Pass `BirkhoffNormalForm(...)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or
+directly to [`floquet_expansion`](@ref) as shorthand for
+`HoriDeprit(BirkhoffNormalForm(...))`.
+
+# Examples
+
+```jldoctest
+julia> h = FockSpace(:bnf); a = Destroy(h, :a); n = a' * a;
+
+julia> @variables ω::Real t::Real;
+
+julia> H = (1 // 2) * n + cos(ω * t) * (a + a') + cos(2 * ω * t) * (a * a + a' * a');
+
+julia> ex = floquet_expansion(H, ω, t, BirkhoffNormalForm(n), 3);
+
+julia> iszero(simplify(commutator(n, effective_generator(ex))))
+true
+```
+"""
+struct BirkhoffNormalForm{G<:Union{Nothing,SQA.QAdd}} <: Gauge
+  grading::G
+  BirkhoffNormalForm(::Nothing) = new{Nothing}(nothing)
+  function BirkhoffNormalForm(grading::SQA.QAdd)
+    op = SQA.simplify(grading)
+    iszero(op) && throw(
+      ArgumentError("BirkhoffNormalForm requires a nonzero Hermitian grading operator")
+    )
+    iszero(SQA.simplify(op - adjoint(op))) ||
+      throw(ArgumentError("BirkhoffNormalForm requires a Hermitian grading operator"))
+    length(op) == 1 &&
+      isempty(first(op)[1].ops) &&
+      throw(ArgumentError("BirkhoffNormalForm requires a non-scalar grading operator"))
+    return new{SQA.QAdd}(op)
+  end
+end
+
+BirkhoffNormalForm() = BirkhoffNormalForm(nothing)
+BirkhoffNormalForm(grading::SQA.QSym) = BirkhoffNormalForm(qadd(grading))
+
+"""
+    BlockDiagonal(projector) <: Gauge
+
+Select the block-diagonalizing static Floquet gauge for a nontrivial Hermitian projector `P`
+(``P^2 = P``, ``P^\\dagger = P``).
+
+- For closed Hamiltonian drives with block-diagonal ``H_0`` and spectrally separated blocks
+  ``P H_0 P`` and ``Q H_0 Q`` (``Q = I - P``), it eliminates all ``P``–``Q`` couplings in the
+  effective Hamiltonian to every retained order (Floquet Schrieffer–Wolff block
+  diagonalization).
+- For open Lindblad / `SuperOperator` drives on finite-level spaces where ``P \\rho P`` is
+  invariant under ``\\mathcal{L}_0`` and spectrally separated from its fast complement
+  (such as spontaneous decay from ``Q`` into ``P``), it eliminates slow–fast couplings via the
+  exact Sylvester equation while preserving trace annihilation and Hermiticity (Floquet
+  adiabatic elimination).
+
+Pass `BlockDiagonal(P)` inside [`HoriDeprit`](@ref) or [`BlochFeshbach`](@ref), or directly to
+[`floquet_expansion`](@ref) as shorthand for `HoriDeprit(BlockDiagonal(P))`.
+
+# Examples
+
+```jldoctest
+julia> h = NLevelSpace(:blk, 3); E(i, j) = Transition(h, :E, i, j);
+
+julia> P = E(1, 1) + E(2, 2); Q = one(P) - P;
+
+julia> @variables ω::Real t::Real;
+
+julia> H = E(1, 1) + 2 * E(2, 2) + 5 * E(3, 3) + cos(ω * t) * (E(1, 3) + E(3, 1) + E(2, 3) + E(3, 2));
+
+julia> ex = floquet_expansion(H, ω, t, BlockDiagonal(P), 3);
+
+julia> iszero(simplify(P * effective_generator(ex) * Q))
+true
+```
+"""
+struct BlockDiagonal <: Gauge
+  projector::SQA.QAdd
+  function BlockDiagonal(projector::SQA.QAdd)
+    P = SQA.simplify(projector)
+    iszero(P) &&
+      throw(ArgumentError("BlockDiagonal requires a nontrivial Hermitian projector"))
+    iszero(SQA.simplify(P - one(SQA.QAdd))) &&
+      throw(ArgumentError("BlockDiagonal requires a nontrivial Hermitian projector"))
+    iszero(SQA.simplify(P - adjoint(P))) ||
+      throw(ArgumentError("BlockDiagonal requires a Hermitian projector"))
+    iszero(SQA.simplify(P * P - P)) ||
+      throw(ArgumentError("BlockDiagonal requires an idempotent projector (P^2 = P)"))
+    return new(P)
+  end
+end
+
+BlockDiagonal(projector::OperatorExpression) = BlockDiagonal(qadd(projector))
+
+"""
+    CompositeGauge(outer::Gauge, inner::Gauge) <: Gauge
+
+Compose two gauges by computing the expansion in `inner` first and then applying the static
+transformation of `outer` (total static factor ``W = W_{\\mathrm{outer}} W_{\\mathrm{inner}}``).
+
+Supported outer gauges are static-similarity gauges such as [`ObservableGauge`](@ref),
+[`BirkhoffNormalForm`](@ref), [`BlockDiagonal`](@ref), and nested `CompositeGauge` values.
+
+# Examples
+
+```jldoctest
+julia> h = NLevelSpace(:comp, 3); E(i, j) = Transition(h, :E, i, j);
+
+julia> P = E(1, 1) + E(2, 2); O = E(1, 1) - E(2, 2);
+
+julia> @variables ω::Real t::Real;
+
+julia> H = E(1, 1) + 2 * E(2, 2) + 5 * E(3, 3) + cos(ω * t) * (E(1, 3) + E(3, 1) + E(1, 2) + E(2, 1));
+
+julia> ex = floquet_expansion(H, ω, t, CompositeGauge(ObservableGauge(O), BlockDiagonal(P)), 3);
+
+julia> ex isa FloquetExpansion{HoriDeprit{CompositeGauge{ObservableGauge,BlockDiagonal}}}
+true
+```
+"""
+struct CompositeGauge{O<:Gauge,I<:Gauge} <: Gauge
+  outer::O
+  inner::I
+end
+
 abstract type GaugeSeriesKind end
 struct LieSeriesGauge <: GaugeSeriesKind end
 struct AssociativeSeriesGauge <: GaugeSeriesKind end

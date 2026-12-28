@@ -800,54 +800,76 @@ function solve_open_series(
   return static
 end
 
-function observable_gauge_expansion(
-  generator::PeriodicGenerator{SQA.QAdd},
-  algorithm::ObservableAlgorithm,
-  order::Int,
-  provenance::R,
-) where {R<:FloquetProvenance}
-  order >= 1 || throw(ArgumentError("order must be >= 1"))
-  O = algorithm.gauge.observable
+function apply_static_gauge(
+  gauge::ObservableGauge,
+  base::FloquetExpansion{
+    <:ExpansionAlgorithm,
+    PeriodicGenerator{SQA.QAdd},
+    SQA.QAdd,
+    <:Completion,
+    <:FloquetProvenance,
+  },
+  final_algorithm::ExpansionAlgorithm,
+)
+  generator = base.generator
+  ord = base.order
+  provenance = getfield(base, :provenance)
+  O = gauge.observable
   solver = classify_observable(O, generator)
-  vv = floquet_expansion_impl(
-    generator, with_van_vleck_series(algorithm), order, provenance
-  )
-  vv_eff = getfield(vv, :effective_components)
-  vv_kick = getfield(vv, :micromotion_components)
-  order == 1 && return FloquetExpansion(
-    generator, vv_kick, vv_eff, algorithm, order, Uncompleted(), provenance
+  base_eff = getfield(base, :effective_components)
+  base_kick = getfield(base, :micromotion_components)
+  ord == 1 && return FloquetExpansion(
+    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
   )
 
-  Obar = dressed_observable_average(vv_kick, O, generator.wd, order)
-  S = solve_closed_series(solver, Obar, order)
-  eff = series_ad_transform(S, vv_eff, im, order)
-  kick = transform_micromotion(vv_kick, S, -im, generator.wd)
-  return FloquetExpansion(generator, kick, eff, algorithm, order, Uncompleted(), provenance)
+  Obar = dressed_observable_average(base_kick, O, generator.wd, ord)
+  S = solve_closed_series(solver, Obar, ord)
+  eff = series_ad_transform(S, base_eff, im, ord)
+  kick = transform_micromotion(base_kick, S, -im, generator.wd)
+  return FloquetExpansion(
+    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+  )
+end
+
+function apply_static_gauge(
+  gauge::ObservableGauge,
+  base::FloquetExpansion{
+    <:ExpansionAlgorithm,
+    PeriodicGenerator{SQA.SuperOperator},
+    SQA.SuperOperator,
+    <:Completion,
+    <:FloquetProvenance,
+  },
+  final_algorithm::ExpansionAlgorithm,
+)
+  generator = base.generator
+  ord = base.order
+  provenance = getfield(base, :provenance)
+  O = gauge.observable
+  solver = classify_observable(O, generator)
+  base_eff = getfield(base, :effective_components)
+  base_kick = getfield(base, :micromotion_components)
+  ord == 1 && return FloquetExpansion(
+    generator, base_kick, base_eff, final_algorithm, ord, Uncompleted(), provenance
+  )
+
+  Obar = dressed_observable_average(base_kick, O, generator.wd, ord)
+  S = solve_open_series(solver, O, Obar, ord)
+  eff = series_ad_transform(S, base_eff, -1, ord)
+  kick = transform_micromotion(base_kick, S, 1, generator.wd)
+  return FloquetExpansion(
+    generator, kick, eff, final_algorithm, ord, Uncompleted(), provenance
+  )
 end
 
 function observable_gauge_expansion(
-  generator::PeriodicGenerator{SQA.SuperOperator},
-  algorithm::ObservableAlgorithm,
-  order::Int,
-  provenance::R,
-) where {R<:FloquetProvenance}
+  generator::PeriodicGenerator{T}, algorithm::ObservableAlgorithm, order::Int, provenance::R
+) where {T<:GeneratorComponent,R<:FloquetProvenance}
   order >= 1 || throw(ArgumentError("order must be >= 1"))
-  O = algorithm.gauge.observable
-  solver = classify_observable(O, generator)
   vv = floquet_expansion_impl(
     generator, with_van_vleck_series(algorithm), order, provenance
   )
-  vv_eff = getfield(vv, :effective_components)
-  vv_kick = getfield(vv, :micromotion_components)
-  order == 1 && return FloquetExpansion(
-    generator, vv_kick, vv_eff, algorithm, order, Uncompleted(), provenance
-  )
-
-  Obar = dressed_observable_average(vv_kick, O, generator.wd, order)
-  S = solve_open_series(solver, O, Obar, order)
-  eff = series_ad_transform(S, vv_eff, -1, order)
-  kick = transform_micromotion(vv_kick, S, 1, generator.wd)
-  return FloquetExpansion(generator, kick, eff, algorithm, order, Uncompleted(), provenance)
+  return apply_static_gauge(algorithm.gauge, vv, algorithm)
 end
 
 function floquet_expansion_impl(

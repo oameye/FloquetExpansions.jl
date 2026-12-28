@@ -281,11 +281,37 @@ function native_recurrence(
   return native_recurrence(algorithm, representation, L, leading, weights, N)
 end
 
+struct StaticSlotContext{X}
+  Vhat::X
+  offset::X
+  kick_osc::Harmonics{X}
+end
+
 struct VanVleckSlot end
 
-static_slot!(::VanVleckSlot, ::Int, Vhat) = (Vhat, zero(Vhat))
+static_slot!(::VanVleckSlot, ::Int, ctx::StaticSlotContext) = (ctx.Vhat, zero(ctx.Vhat))
 check_slot(::VanVleckSlot, average, E) = true
 record_checkpoint!(::VanVleckSlot, ::Int, E, S, kick, Vhat) = nothing
+
+struct CompositeSlot{O,I}
+  outer::O
+  inner::I
+end
+
+function static_slot!(slot::CompositeSlot, order::Int, ctx::StaticSlotContext)
+  E_inner, S_inner = static_slot!(slot.inner, order, ctx)
+  next_ctx = StaticSlotContext(E_inner, ctx.offset + S_inner, ctx.kick_osc)
+  E_outer, S_outer = static_slot!(slot.outer, order, next_ctx)
+  return E_outer, S_inner + S_outer
+end
+
+check_slot(slot::CompositeSlot, average, E) = check_slot(slot.outer, average, E)
+
+function record_checkpoint!(slot::CompositeSlot, order::Int, E, S, kick, Vhat)
+  record_checkpoint!(slot.inner, order, E, S, kick, Vhat)
+  record_checkpoint!(slot.outer, order, E, S, kick, Vhat)
+  return nothing
+end
 
 struct RecurrenceCheckpoint{X,O,T}
   order::Int
@@ -347,7 +373,8 @@ function record_checkpoint!(
   return nothing
 end
 
-function static_slot!(slot::GKSLSlot, order::Int, Vhat)
+function static_slot!(slot::GKSLSlot, order::Int, ctx::StaticSlotContext)
+  Vhat = ctx.Vhat
   representation = slot.representation
   if representation isa AlgebraicLiouvilleRepresentation
     ensure_superoperator!(representation, Vhat)
@@ -428,7 +455,8 @@ function floquet_recurrence(
     res = bf_static_residual(L, Y, E, order, trial)
     Vhat = harmonic_average(res, zero_element)
     record_checkpoint!(slot, order, E, S, Y, Vhat)
-    En, Sn = static_slot!(slot, order, Vhat)
+    ctx = StaticSlotContext(Vhat, offset, Y[order + 1])
+    En, Sn = static_slot!(slot, order, ctx)
     push!(S, Sn)
     push!(E, En)
     Y[order + 1] = harmonic_with_static(Y[order + 1], base + Sn)
@@ -468,12 +496,14 @@ function floquet_recurrence(
   for order in start_order:N
     truncated = hd_truncated_generator(G, order)
     kick = kick_exp(truncated, identity, order)
-    base = -intrinsic_offset(kick, S, order, identity, zero_element)
+    offset = intrinsic_offset(kick, S, order, identity, zero_element)
+    base = -offset
     G[order + 1] = harmonic_with_static(G[order + 1], base)
     W = hd_generator_series(L, G, order)[order + 1]
     Vhat = harmonic_average(W, zero_element)
     record_checkpoint!(slot, order, E, S, G, Vhat)
-    En, Sn = static_slot!(slot, order, Vhat)
+    ctx = StaticSlotContext(Vhat, offset, truncated[order + 1])
+    En, Sn = static_slot!(slot, order, ctx)
     push!(S, Sn)
     push!(E, En)
     if !iszero(Sn)
