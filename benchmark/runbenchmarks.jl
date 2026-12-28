@@ -1,13 +1,6 @@
 using BenchmarkTools
-using FloquetExpansions
 
-const SUITE = BenchmarkGroup()
-
-include("workflows.jl")
-benchmark_fourier_expansion!(SUITE)
-benchmark_floquet_expansion!(SUITE)
-benchmark_expansion_algorithms!(SUITE)
-benchmark_positive_completion!(SUITE)
+include("benchmarks.jl")
 
 BenchmarkTools.tune!(SUITE)
 results = BenchmarkTools.run(SUITE; verbose=true)

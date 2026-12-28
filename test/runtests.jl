@@ -5,7 +5,8 @@ testsuite = ParallelTestRunner.find_tests(@__DIR__)
 args = ParallelTestRunner.parse_args(ARGS)
 
 if ParallelTestRunner.filter_tests!(testsuite, args)
-  delete!(testsuite, "quality/JET")
+  filter!(entry -> !startswith(first(entry), "helpers/"), testsuite)
+  filter!(entry -> !startswith(first(entry), "quality/"), testsuite)
 end
 
 # Expert API is stable but intentionally not exported. Import it explicitly into each isolated

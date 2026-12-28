@@ -20,16 +20,16 @@ side: a contradiction between standards files is itself a defect.
 
 | Subject | Authority | Gate |
 | --- | --- | --- |
-| Struct field storage types | [`docs/agents/style.md`](docs/agents/style.md) | `test/quality/CheckConcreteStructs.jl`, via `make test` |
-| Imports and qualified access | [`docs/agents/style.md`](docs/agents/style.md) | `test/quality/ExplicitImports.jl`, via `make test` |
-| Formatting | `.JuliaFormatter.toml` | `.github/workflows/Format.yml`; `make format` locally |
-| A dependency or `[compat]` bound | `Project.toml` | `test/quality/Aqua.jl`, via `make test` |
+| Struct field storage types | [`docs/agents/style.md`](docs/agents/style.md) | `test/quality/CheckConcreteStructs.jl` and `lib/ExactSpectrahedra/test/quality/CheckConcreteStructs.jl`, via `make quality` and `.github/workflows/Quality.yml` |
+| Imports and qualified access | [`docs/agents/style.md`](docs/agents/style.md) | `test/quality/ExplicitImports.jl` and `lib/ExactSpectrahedra/test/quality/ExplicitImports.jl`, via `make quality` and `.github/workflows/Quality.yml` |
+| Formatting | `.JuliaFormatter.toml` | `.github/workflows/Lint.yml` (`Format`); `make format` locally |
+| A dependency or `[compat]` bound | `Project.toml` | `test/quality/Aqua.jl` and `lib/ExactSpectrahedra/test/quality/Aqua.jl`, via `make quality` and `.github/workflows/Quality.yml` |
 | An `export` line | `src/FloquetExpansions.jl` | `test/quality/Aqua.jl`, undefined exports only |
-| A `jldoctest` block | [`docs/agents/development.md`](docs/agents/development.md) | `test/quality/Documenter.jl`, via `make test` |
+| A `jldoctest` block | [`docs/agents/development.md`](docs/agents/development.md) | `test/quality/Documenter.jl` and `lib/ExactSpectrahedra/test/quality/Documenter.jl`, via `make quality` and `.github/workflows/Quality.yml` |
 | Exported docstrings reaching the manual | `docs/make.jl` (`checkdocs=:exports`) | `.github/workflows/Documentation.yml`; `make docs` |
-| Type inference and optimizer stability | [`docs/agents/performance.md`](docs/agents/performance.md) | `make jet` and `.github/workflows/JET.yml`. `make test` excludes it |
-| Runtime performance | [`docs/agents/performance.md`](docs/agents/performance.md) | `.github/workflows/Benchmarks.yaml`: alert at 130%, fail at 170%; `make bench` |
-| Prose spelling | `.typos.toml` | `.github/workflows/SpellCheck.yml`, on pull requests |
+| Type inference and optimizer stability | [`docs/agents/performance.md`](docs/agents/performance.md) | `make jet` / `make quality` and `.github/workflows/Quality.yml`. `make test` excludes it |
+| Runtime performance | [`docs/agents/performance.md`](docs/agents/performance.md) | `.github/workflows/Performance.yml` (`AirspeedVelocity.jl` A/B comparison on `benchmark/benchmarks.jl`); `make bench` locally |
+| Prose spelling | `.typos.toml` | `.github/workflows/Lint.yml` (`Typos`) |
 
 ## Held by review alone
 
