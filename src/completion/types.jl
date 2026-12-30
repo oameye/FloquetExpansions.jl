@@ -112,8 +112,8 @@ function Base.showerror(io::IO, error::FractionalJumpOnset)
   )
 end
 
-struct RetainedGKSLData
-  coherent::SQA.QAdd
+struct RetainedGKSLData{Q<:SQA.QAdd}
+  coherent::Q
   kossakowski::Vector{Matrix{SQA.CNum}}
 end
 

@@ -114,10 +114,9 @@ function physical_factor_amplitudes(factor::MatrixSeries, wd::Symbolics.Num, N::
     scale = completion_scalar(inverse_drive_power(wd, grade))
     matrix = completion_matrix_zeros(rows, columns)
     for index in eachindex(matrix)
-      product = scale * factor[grade + 1][index]
-      matrix[index] = simplify_scalar(product)
+      matrix[index] = simplify_scalar(scale * factor[grade + 1][index])
     end
-    push!(amplitudes, coefficient_matrix_from_completion(matrix))
+    push!(amplitudes, matrix)
   end
   return amplitudes
 end
@@ -151,12 +150,14 @@ function finite_factor(amplitudes::Vector{KossakowskiMatrix})
   return result
 end
 
-function completed_collapse_channels(basis::JumpBasis, factor::KossakowskiMatrix)
+function completed_collapse_channels(
+  basis::JumpBasis{A}, factor::KossakowskiMatrix
+) where {A}
   size(factor, 1) == length(basis) ||
     throw(DimensionMismatch("Gram factor does not match the jump basis"))
-  result = Pair{SQA.QAdd,SQA.CNum}[]
+  result = Pair{SQA.QAdd{A},SQA.CNum}[]
   for column in axes(factor, 2)
-    operator = zero(SQA.QAdd)
+    operator = zero(SQA.QAdd{A})
     for row in axes(factor, 1)
       coefficient = factor[row, column]
       iszero(coefficient) && continue

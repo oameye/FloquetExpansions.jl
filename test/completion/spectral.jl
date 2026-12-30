@@ -275,5 +275,7 @@ end
     VanVleck(),
     5,
   )
-  @test_throws ArgumentError positive_completion(floating, Spectral(), frame)
+  @test_throws Union{ArgumentError,SQA.GKSLFormError} positive_completion(
+    floating, Spectral(), frame
+  )
 end

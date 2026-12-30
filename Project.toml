@@ -4,6 +4,7 @@ version = "0.0.1"
 authors = ["Orjan Ameye <orjan.ameye@hotmail.com>"]
 
 [deps]
+ExactScalars = "34ac9117-0330-407c-bcc0-8da5cb478ccf"
 ExactSpectrahedra = "e969ea7f-a46e-4f33-9574-e6b725ff89d6"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Nemo = "2edaba10-b0f1-5616-af89-8c11ac63239a"
@@ -13,14 +14,17 @@ SecondQuantizedAlgebra = "f7aa4685-e143-4cb6-a7f3-073579757907"
 Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 
 [sources]
+ExactScalars = {url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev = "feat/lib-exact-coefficients", subdir = "lib/ExactScalars"}
 ExactSpectrahedra = {path = "lib/ExactSpectrahedra"}
+SecondQuantizedAlgebra = {url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev = "feat/lib-exact-coefficients"}
 
 [compat]
+ExactScalars = "0.1"
 ExactSpectrahedra = "0.0.1"
 LinearAlgebra = "1"
 Nemo = "0.56, 0.57, 0.58"
 Reexport = "1.2"
 SciMLPublic = "1"
-SecondQuantizedAlgebra = "0.15"
+SecondQuantizedAlgebra = "0.16"
 Symbolics = "6, 7"
 julia = "1.13"

@@ -237,14 +237,14 @@ julia> H = (1 // 2) * σz + (1 // 3) * σx + cos(ω * t) * (σx + σz);
 
 julia> ex = floquet_expansion(H, ω, t, ObservableGauge(σz), 3);
 
-julia> ex isa FloquetExpansion{HoriDeprit{ObservableGauge}}
+julia> ex isa FloquetExpansion{<:HoriDeprit{<:ObservableGauge}}
 true
 ```
 
 See also [`VanVleck`](@ref), [`CompositeGauge`](@ref).
 """
-struct ObservableGauge <: Gauge
-  observable::SQA.QAdd
+struct ObservableGauge{Q<:SQA.QAdd} <: Gauge
+  observable::Q
   function ObservableGauge(observable::SQA.QAdd)
     op = SQA.simplify(observable)
     iszero(op) &&
@@ -254,7 +254,7 @@ struct ObservableGauge <: Gauge
     length(op) == 1 &&
       isempty(first(op)[1].ops) &&
       throw(ArgumentError("ObservableGauge requires a non-scalar Hermitian observable"))
-    return new(op)
+    return new{typeof(op)}(op)
   end
 end
 
@@ -306,7 +306,7 @@ struct BirkhoffNormalForm{G<:Union{Nothing,SQA.QAdd}} <: Gauge
     length(op) == 1 &&
       isempty(first(op)[1].ops) &&
       throw(ArgumentError("BirkhoffNormalForm requires a non-scalar grading operator"))
-    return new{SQA.QAdd}(op)
+    return new{typeof(op)}(op)
   end
 end
 
@@ -348,19 +348,19 @@ true
 
 See also [`BirkhoffNormalForm`](@ref), [`CompositeGauge`](@ref), [`GKSLNormalForm`](@ref).
 """
-struct BlockDiagonal <: Gauge
-  projector::SQA.QAdd
+struct BlockDiagonal{Q<:SQA.QAdd} <: Gauge
+  projector::Q
   function BlockDiagonal(projector::SQA.QAdd)
     P = SQA.simplify(projector)
     iszero(P) &&
       throw(ArgumentError("BlockDiagonal requires a nontrivial Hermitian projector"))
-    iszero(SQA.simplify(P - one(SQA.QAdd))) &&
+    iszero(SQA.simplify(P - one(P))) &&
       throw(ArgumentError("BlockDiagonal requires a nontrivial Hermitian projector"))
     iszero(SQA.simplify(P - adjoint(P))) ||
       throw(ArgumentError("BlockDiagonal requires a Hermitian projector"))
     iszero(SQA.simplify(P * P - P)) ||
       throw(ArgumentError("BlockDiagonal requires an idempotent projector (P^2 = P)"))
-    return new(P)
+    return new{typeof(P)}(P)
   end
 end
 
@@ -391,7 +391,7 @@ julia> H = E(1, 1) + 2 * E(2, 2) + 5 * E(3, 3) + cos(ω * t) * (E(1, 3) + E(3, 1
 
 julia> ex = floquet_expansion(H, ω, t, CompositeGauge(ObservableGauge(O), BlockDiagonal(P)), 3);
 
-julia> ex isa FloquetExpansion{HoriDeprit{CompositeGauge{ObservableGauge,BlockDiagonal}}}
+julia> ex isa FloquetExpansion{<:HoriDeprit{<:CompositeGauge{<:ObservableGauge,<:BlockDiagonal}}}
 true
 ```
 
