@@ -4,16 +4,16 @@ struct NativeRealization{F<:JumpBasis,X} <: Completion
   basis::F
   retained_kossakowski::Vector{KossakowskiMatrix}
   kossakowski::KossakowskiMatrix
-  lindbladian::SQA.Lindbladian{SQA.QAdd}
+  lindbladian::SQA.Lindbladian{BuiltinQAdd}
   positivity_conditions::Vector{SQA.CNum}
   regularity_conditions::Vector{SQA.CNum}
   factorization::X
-  hamiltonian::SQA.QAdd
-  generator::SQA.SuperOperator
+  hamiltonian::BuiltinQAdd
+  generator::BuiltinSuperOperator
 end
 
 function lift_harmonics(lift::CoefficientLift, harmonics::Dict, wd::Symbolics.Num)
-  components = Dict{Int,SQA.SuperOperator}(
+  components = Dict{Int,BuiltinSuperOperator}(
     k => lift_superoperator(lift, X) for (k, X) in harmonics if !iszero(X)
   )
   return PeriodicGenerator(components, wd)
@@ -69,7 +69,7 @@ function native_channel_operator(
   wd::Symbolics.Num,
   N::Int,
 )
-  terms = SQA.QAdd[]
+  terms = BuiltinQAdd[]
   for (k, coefficients) in pairs(channel.coefficients)
     order = k - 1
     order + channel.onset > N && break
@@ -79,13 +79,13 @@ function native_channel_operator(
       push!(terms, term * lift_monomial!(lift, monomial))
     end
   end
-  return SQA.simplify(sum(terms; init=zero(SQA.QAdd)))
+  return SQA.simplify(sum(terms; init=zero(BuiltinQAdd)))
 end
 
 function native_channels(
   data::NativeExpansionData, lift::CoefficientLift, wd::Symbolics.Num, N::Int
 )
-  return Pair{SQA.QAdd,SQA.CNum}[
+  return Pair{BuiltinQAdd,SQA.CNum}[
     native_channel_operator(data, lift, channel, wd, N) =>
       lift_coefficient(lift.coefficient, channel.weight) *
       convert(SQA.CNum, inverse_drive_power(wd, channel.onset)) for
@@ -106,7 +106,9 @@ end
 function native_basis(
   data::NativeExpansionData, support::Vector{Int}, lift::CoefficientLift
 )
-  operators = SQA.QAdd[lift_monomial!(lift, data.representation.frame[k]) for k in support]
+  operators = BuiltinQAdd[
+    lift_monomial!(lift, data.representation.frame[k]) for k in support
+  ]
   return SQA.JumpBasis(operators)
 end
 
@@ -185,7 +187,7 @@ function native_finite_generator(
   data::NativeExpansionData, lift::CoefficientLift, graded, wd::Symbolics.Num, N::Int
 )
   representation = data.representation
-  terms = SQA.SuperOperator[]
+  terms = BuiltinSuperOperator[]
   for order in 0:N
     H = data.recurrence.H[order + 1]
     iszero(H) && continue
@@ -202,14 +204,14 @@ function native_finite_generator(
       lift_superoperator!(terms, lift, frame_dissipator_unit(representation, μ, ν), c_scale)
     end
   end
-  return isempty(terms) ? zero(SQA.SuperOperator) : SQA.expand_completeness(sum(terms))
+  return isempty(terms) ? zero(BuiltinSuperOperator) : SQA.expand_completeness(sum(terms))
 end
 
 const GKSLAlgorithm = Union{HoriDeprit{<:GKSLNormalForm},BlochFeshbach{<:GKSLNormalForm}}
 
 function floquet_expansion_native(
   coefficients,
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   algorithm::GKSLAlgorithm,
   order::Int,
   provenance::R,
@@ -230,7 +232,7 @@ function floquet_expansion_native(
 end
 
 function floquet_expansion_impl(
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   algorithm::GKSLAlgorithm,
   order::Int,
   provenance::R,
@@ -244,15 +246,15 @@ end
 function native_hamiltonian_series(
   data::NativeExpansionData, lift::CoefficientLift, wd::Symbolics.Num
 )
-  terms = SQA.QAdd[
+  terms = BuiltinQAdd[
     reattach(lift_operator(lift, Hn), wd, n - 1) for (n, Hn) in pairs(data.recurrence.H)
   ]
-  return SQA.simplify(sum(terms; init=zero(SQA.QAdd)))
+  return SQA.simplify(sum(terms; init=zero(BuiltinQAdd)))
 end
 
 function native_floquet_expansion(
   data::NativeExpansionData,
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   algorithm::GKSLAlgorithm,
   provenance::R,
   coefficients,
@@ -261,9 +263,9 @@ function native_floquet_expansion(
   N = order - 1
   wd = generator.wd
   lift = CoefficientLift(data.lowering, coefficients)
-  effective = SQA.SuperOperator[lift_superoperator(lift, E) for E in data.recurrence.E]
+  effective = BuiltinSuperOperator[lift_superoperator(lift, E) for E in data.recurrence.E]
   harmonics = native_micromotion_harmonics(data, algorithm, N)
-  micromotion = PeriodicGenerator{SQA.SuperOperator}[
+  micromotion = PeriodicGenerator{BuiltinSuperOperator}[
     lift_harmonics(lift, X, wd) for X in harmonics
   ]
   H = native_hamiltonian_series(data, lift, wd)
@@ -290,7 +292,7 @@ function native_floquet_expansion(
 end
 
 function floquet_expansion_impl(
-  generator::PeriodicGenerator{SQA.QAdd},
+  generator::PeriodicGenerator{<:SQA.QAdd},
   algorithm::GKSLAlgorithm,
   order::Int,
   provenance::R,

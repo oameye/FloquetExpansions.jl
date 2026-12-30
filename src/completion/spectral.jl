@@ -247,11 +247,7 @@ function hcm_completed_rate(
   leading = hermitian_real(rates[onset + 1])
   sign = structural_sign(leading, conditions)
   if sign == SIGN_NEGATIVE || sign == SIGN_NONPOSITIVE
-    throw(
-      CompletionObstruction(
-        onset, coefficient_from_completion(leading), :negative_spectral_rate
-      ),
-    )
+    throw(CompletionObstruction(onset, simplify_scalar(leading), :negative_spectral_rate))
   elseif sign == SIGN_UNKNOWN
     require_positivity!(conditions, leading)
   end
@@ -268,9 +264,7 @@ function hcm_completed_rate(
   end
   onset_scale = completion_scalar(inverse_drive_power(wd, onset))
   rate = onset_scale * finite_root^2
-  return coefficient_from_completion(hermitian_real(simplify_scalar(rate))),
-  onset,
-  isodd(onset)
+  return hermitian_real(simplify_scalar(rate)), onset, isodd(onset)
 end
 
 function finite_spectral_vector(
@@ -292,51 +286,36 @@ function finite_spectral_vector(
   return finite, norm_squared
 end
 
-function expand_scalar(z::CompletionScalar)
-  return complex(
-    completion_num(Symbolics.expand(real(z))), completion_num(Symbolics.expand(imag(z)))
-  )
-end
-
 function spectral_completed_matrix(
-  rates::Vector{SQA.CNum},
+  rates::Vector{CompletionScalar},
   vectors::Vector{Vector{CompletionScalar}},
   norms::Vector{CompletionScalar},
   q::Int,
 )
   result = completion_matrix_zeros(q, q)
   for branch in eachindex(rates)
-    iszero(rates[branch]) && continue
-    rate = completion_scalar(rates[branch])
-    norm = real(norms[branch])
+    rate = rates[branch]
+    iszero(rate) && continue
+    norm = norms[branch]
     vector = vectors[branch]
     for row in 1:q, column in 1:q
-      numerator = expand_scalar(rate * vector[row] * conj(vector[column]))
-      result[row, column] += complex(real(numerator) / norm, imag(numerator) / norm)
+      result[row, column] += (rate * vector[row] * conj(vector[column])) / norm
     end
   end
-  return coefficient_matrix_from_expanded(result)
-end
-
-function coefficient_matrix_from_expanded(matrix::CompletionMatrix)
-  result = zeros(SQA.CNum, size(matrix, 1), size(matrix, 2))
-  for index in eachindex(matrix)
-    result[index] = convert(SQA.CNum, matrix[index])
-  end
-  return result
+  return simplify_scalar.(result)
 end
 
 function spectral_completed_channels(
-  basis::JumpBasis,
-  rates::Vector{SQA.CNum},
-  vectors::Vector{Vector{SQA.CNum}},
+  basis::JumpBasis{A},
+  rates::Vector{CompletionScalar},
+  vectors::Vector{Vector{CompletionScalar}},
   norms::Vector{CompletionScalar},
-)
-  result = Pair{SQA.QAdd,SQA.CNum}[]
+) where {A}
+  result = Pair{SQA.QAdd{A},CompletionScalar}[]
   for branch in eachindex(rates)
     rate = rates[branch]
     iszero(rate) && continue
-    operator = zero(SQA.QAdd)
+    operator = zero(SQA.QAdd{A})
     for (index, direction) in enumerate(basis)
       coefficient = vectors[branch][index]
       iszero(coefficient) && continue
@@ -344,8 +323,8 @@ function spectral_completed_channels(
     end
     operator = SQA.simplify(operator)
     iszero(operator) && continue
-    channel_rate = real(simplify_scalar(completion_scalar(rate) / norms[branch]))
-    push!(result, operator => convert(SQA.CNum, channel_rate))
+    channel_rate = hermitian_real(simplify_scalar(rate / norms[branch]))
+    push!(result, operator => channel_rate)
   end
   return result
 end
@@ -355,13 +334,13 @@ function spectral_positive_completion(
 )
   N = order(expansion) - 1
   retained = retained_gksl_data(expansion, basis)
-  series = completion_series(retained.kossakowski)
+  series = retained.kossakowski
   conditions = CompletionConditions()
   seed_completion_conditions!(conditions, getfield(expansion, :provenance))
   leading_rates = spectral_leading_diagonal(series)
 
   wd = getfield(expansion, :generator).wd
-  completed_rates = SQA.CNum[]
+  completed_rates = CompletionScalar[]
   completed_vectors = Vector{CompletionScalar}[]
   completed_norms = CompletionScalar[]
   onsets = Int[]
@@ -380,18 +359,11 @@ function spectral_positive_completion(
   completed_matrix = spectral_completed_matrix(
     completed_rates, completed_vectors, completed_norms, length(basis)
   )
-  stored_vectors = [
-    [coefficient_from_completion(value) for value in vector] for vector in completed_vectors
-  ]
   completed_channels = spectral_completed_channels(
-    basis, completed_rates, stored_vectors, completed_norms
+    basis, completed_rates, completed_vectors, completed_norms
   )
   factorization = SpectralFactorization(
-    completed_rates,
-    stored_vectors,
-    [coefficient_from_completion(norm) for norm in completed_norms],
-    onsets,
-    puiseux,
+    completed_rates, completed_vectors, completed_norms, onsets, puiseux
   )
 
   return finalize_positive_completion(

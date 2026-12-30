@@ -98,7 +98,7 @@ end
 
   @test expansion isa FloquetExpansion
   @test effective_generator(expansion) isa SQA.SuperOperator
-  @test micromotion(expansion) isa PeriodicGenerator{SQA.SuperOperator}
+  @test micromotion(expansion) isa PeriodicGenerator{<:SQA.SuperOperator}
   @test maps_agree(effective_component(expansion, 0), static)
 end
 
@@ -112,8 +112,8 @@ end
     hamiltonian_action(H) + dissipator(collapse_operator) + rate * dissipator(jump_operator)
   periodic = harmonics(native, ω, t)
 
-  @test periodic isa PeriodicGenerator{SQA.SuperOperator}
-  @test @inferred(harmonics(native, ω, t)) isa PeriodicGenerator{SQA.SuperOperator}
+  @test periodic isa PeriodicGenerator{<:SQA.SuperOperator}
+  @test @inferred(harmonics(native, ω, t)) isa PeriodicGenerator{<:SQA.SuperOperator}
   @test harmonics(periodic(t), ω, t) == periodic
   @test maps_agree(
     periodic[0], SQA.SuperOperator(hamiltonian_action(a' * a) + 2 * dissipator(a))
@@ -164,7 +164,7 @@ end
 @testset "a zero periodic superoperator keeps its public zero prototype" begin
   periodic = harmonics(zero(SQA.SuperOperator), ω, t)
 
-  @test periodic isa PeriodicGenerator{SQA.SuperOperator}
+  @test periodic isa PeriodicGenerator{<:SQA.SuperOperator}
   @test iszero(periodic)
   @test time_average(periodic) == zero(SQA.SuperOperator)
   @test iszero(

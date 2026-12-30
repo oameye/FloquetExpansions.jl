@@ -54,7 +54,7 @@ end
   L = PeriodicGenerator(Dict(0 => static, 1 => driven), wd_symbol)
   Q = QuasienergyOperator(L, 1)
 
-  @test Q isa QuasienergyOperator{SQA.SuperOperator}
+  @test Q isa QuasienergyOperator{<:SQA.SuperOperator}
   @test iszero(SQA.expand_completeness(Q[1, 0] - im * driven))
   @test iszero(
     SQA.expand_completeness(Q[1, 1] - (im * static - wd_symbol * one(SQA.SuperOperator)))
