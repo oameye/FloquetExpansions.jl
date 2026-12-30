@@ -18,7 +18,7 @@ function SQA.hamiltonian(
   expansion::FloquetExpansion{G,P,E,C,R}
 ) where {
   G,
-  P<:PeriodicGenerator{<:SQA.SuperOperator},
+  P<:PeriodicGenerator{SQA.SuperOperator},
   E<:SQA.SuperOperator,
   C<:Union{PositiveCompletion,NativeRealization},
   R<:FloquetProvenance,
@@ -123,7 +123,7 @@ function SQA.kossakowski(
   expansion::FloquetExpansion{G,P,E,C,R}
 ) where {
   G,
-  P<:PeriodicGenerator{<:SQA.SuperOperator},
+  P<:PeriodicGenerator{SQA.SuperOperator},
   E<:SQA.SuperOperator,
   C<:Union{PositiveCompletion,NativeRealization},
   R,
@@ -142,7 +142,7 @@ function kossakowski_component(
   expansion::FloquetExpansion{G,P,E,C,R}, n::Int
 ) where {
   G,
-  P<:PeriodicGenerator{<:SQA.SuperOperator},
+  P<:PeriodicGenerator{SQA.SuperOperator},
   E<:SQA.SuperOperator,
   C<:Union{PositiveCompletion,NativeRealization},
   R,

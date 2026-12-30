@@ -1,12 +1,4 @@
 const OperatorExpression = Union{SQA.QSym,SQA.QAdd}
-const BuiltinQAdd = SQA.QAdd{SQA.BuiltinAlgebras}
-const BuiltinSuperOperator = SQA.SuperOperator{SQA.BuiltinAlgebras}
-
-algebra_type(::Type{SQA.QAdd{A}}) where {A} = A
-algebra_type(::Type{SQA.SuperOperator{A}}) where {A} = A
-algebra_type(::Type{SQA.JumpBasis{A}}) where {A} = A
-algebra_type(::Type{SQA.Lindbladian{SQA.QAdd{A}}}) where {A} = A
-algebra_type(x) = algebra_type(typeof(x))
 
 function validate_component_type(::Type{T}) where {T}
   isconcretetype(T) ||
@@ -100,18 +92,10 @@ function PeriodicGenerator(components::AbstractDict{Int,T}, wd::Symbolics.Num) w
   return periodic_generator(components, wd)
 end
 
-function PeriodicGenerator(
-  components::AbstractDict{Int,T}, wd::Symbolics.Num
-) where {T<:SQA.QField}
-  T === Union{} && return periodic_generator(components, wd)
-  isconcretetype(T) && T <: SQA.QAdd && return periodic_generator(components, wd)
-  isempty(components) && return periodic_generator(Dict{Int,BuiltinQAdd}(), wd)
-  first_value = qadd(first(values(components)))
-  normalized = Dict{Int,typeof(first_value)}()
-  sizehint!(normalized, length(components))
-  for (harmonic, component) in components
-    normalized[harmonic] = qadd(component)
-  end
+function PeriodicGenerator(components::AbstractDict{Int,<:SQA.QField}, wd::Symbolics.Num)
+  normalized = Dict{Int,SQA.QAdd}(
+    harmonic => qadd(component) for (harmonic, component) in components
+  )
   return periodic_generator(normalized, wd)
 end
 
@@ -158,9 +142,9 @@ julia> support(H)
 
 See also [`PeriodicGenerator`](@ref).
 """
-function harmonics(H::SQA.QAdd{A}, w::Symbolics.Num, t::Symbolics.Num) where {A}
+function harmonics(H::SQA.QAdd, w::Symbolics.Num, t::Symbolics.Num)
   return PeriodicGenerator(
-    Dict{Int,SQA.QAdd{A}}(-n => Hn for (n, Hn) in ExactScalars.harmonics(H, w, t)), w
+    Dict{Int,SQA.QAdd}(-n => Hn for (n, Hn) in SQA.harmonics(H, w, t)), w
   )
 end
 
@@ -355,9 +339,11 @@ end
 Return the Hermitian adjoint of `G`, reversing the harmonic label:
 `adjoint(G)[l] == adjoint(G[-l])`.
 """
-function Base.adjoint(G::PeriodicGenerator{Q}) where {Q<:SQA.QAdd}
+function Base.adjoint(G::PeriodicGenerator{SQA.QAdd})
   return PeriodicGenerator(
-    Dict{Int,Q}(-harmonic => adjoint(component) for (harmonic, component) in G.components),
+    Dict{Int,SQA.QAdd}(
+      -harmonic => adjoint(component) for (harmonic, component) in G.components
+    ),
     G.wd,
   )
 end
@@ -368,7 +354,7 @@ end
 Return `true` when `G[-l] == adjoint(G[l])` for every harmonic, i.e. when the time-dependent
 generator is Hermitian at every time for Hamiltonian components.
 """
-function LinearAlgebra.ishermitian(G::PeriodicGenerator{<:SQA.QAdd})
+function LinearAlgebra.ishermitian(G::PeriodicGenerator{SQA.QAdd})
   for (harmonic, component) in G.components
     iszero(SQA.simplify(adjoint(component) - G[-harmonic])) || return false
   end
@@ -377,7 +363,7 @@ end
 
 function harmonic_phase(wd::Symbolics.Num, harmonic::Int, t::Union{Real,Symbolics.Num})
   (iszero(harmonic) || iszero(t)) && return 1
-  return ExactScalars.expim(-harmonic * wd * t)
+  return SQA.expim(-harmonic * wd * t)
 end
 
 """

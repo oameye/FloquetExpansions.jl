@@ -4,19 +4,25 @@ function throw_recursive_elimination_obstruction(
   if elimination.status == HERMITIAN_NEGATIVE_PIVOT
     throw(
       CompletionObstruction(
-        rate_order, simplify_scalar(elimination.obstruction), :negative_direction
+        rate_order,
+        coefficient_from_completion(elimination.obstruction),
+        :negative_direction,
       ),
     )
   elseif elimination.status == HERMITIAN_NONPOSITIVE_PIVOT
     throw(
       CompletionObstruction(
-        rate_order, simplify_scalar(elimination.obstruction), :nonpositive_direction
+        rate_order,
+        coefficient_from_completion(elimination.obstruction),
+        :nonpositive_direction,
       ),
     )
   elseif elimination.status == HERMITIAN_ZERO_DIAGONAL_COUPLING
     throw(
       CompletionObstruction(
-        rate_order, simplify_scalar(elimination.obstruction), :zero_diagonal_coupling
+        rate_order,
+        coefficient_from_completion(elimination.obstruction),
+        :zero_diagonal_coupling,
       ),
     )
   end
@@ -140,10 +146,11 @@ function gram_positive_completion(
 )
   N = order(expansion) - 1
   retained = retained_gksl_data(expansion, basis)
+  series = completion_series(retained.kossakowski)
   conditions = CompletionConditions()
   seed_completion_conditions!(conditions, getfield(expansion, :provenance))
 
-  factor, stages = recursive_gram_factor_series(retained.kossakowski, N, conditions)
+  factor, stages = recursive_gram_factor_series(series, N, conditions)
   amplitudes = physical_factor_amplitudes(factor, getfield(expansion, :generator).wd, N)
   finite = finite_factor(amplitudes)
   completed_matrix = SQA.simplify.(finite * finite')

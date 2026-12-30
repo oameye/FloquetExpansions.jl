@@ -255,8 +255,8 @@ For Hamiltonian components, the adjoint reverses the harmonic label. Hermiticity
 the condition ``G_{-l} = G_l^\dagger`` for every `l`.
 
 ```@docs
-Base.adjoint(::PeriodicGenerator{<:SecondQuantizedAlgebra.QAdd})
-LinearAlgebra.ishermitian(::PeriodicGenerator{<:SecondQuantizedAlgebra.QAdd})
+Base.adjoint(::PeriodicGenerator{SecondQuantizedAlgebra.QAdd})
+LinearAlgebra.ishermitian(::PeriodicGenerator{SecondQuantizedAlgebra.QAdd})
 ```
 
 ## Quasienergy representation

@@ -2,7 +2,6 @@
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 CheckConcreteStructs = "73c92db5-9da6-4938-911a-6443a7e94a58"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
-ExactScalars = "34ac9117-0330-407c-bcc0-8da5cb478ccf"
 ExactSpectrahedra = "e969ea7f-a46e-4f33-9574-e6b725ff89d6"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
 FloquetExpansions = "3d8c71b5-958b-4b86-b80e-339bb07db863"
@@ -18,21 +17,18 @@ Symbolics = "0c5d862f-8b57-4792-8d23-62f2024744c7"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
-ExactScalars = {url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev = "feat/lib-exact-coefficients", subdir = "lib/ExactScalars"}
 ExactSpectrahedra = {path = "../lib/ExactSpectrahedra"}
 FloquetExpansions = {path = ".."}
-SecondQuantizedAlgebra = {url = "https://github.com/qojulia/SecondQuantizedAlgebra.jl", rev = "feat/lib-exact-coefficients"}
 
 [compat]
 Aqua = "0.8"
 CheckConcreteStructs = "0.1"
 Documenter = "1"
-ExactScalars = "0.1"
 ExplicitImports = "1.11"
 JET = "0.9, 0.12"
 LaTeXStrings = "1"
 Latexify = "0.16"
 ParallelTestRunner = "2"
-SecondQuantizedAlgebra = "0.16"
+SecondQuantizedAlgebra = "0.15"
 SymbolicUtils = "4 - 4.46.4"
 Symbolics = "6, 7"

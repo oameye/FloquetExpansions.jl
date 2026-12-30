@@ -25,7 +25,6 @@ pages = [
     "Driven oscillators: Birkhoff and Rahav" => "examples/driven_oscillator_gauges.md",
     "CP-completion" => "examples/cp_completion.md",
     "GKSL normal form" => "examples/gksl_normal_form.md",
-    # Excluded until QuantumCumulants supports SecondQuantizedAlgebra 0.16.
-    # "Floquet mean-field comparison" => "examples/floquet_meanfield_comparison.md",
+    "Floquet mean-field comparison" => "examples/floquet_meanfield_comparison.md",
   ],
 ]

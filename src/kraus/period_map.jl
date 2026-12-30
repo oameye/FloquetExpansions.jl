@@ -9,9 +9,9 @@ nonnegative when the jump rates are. It contributes
 ``w \\int_{0<u_1<\\dots<u_q<1} K(u) \\rho K(u)^\\dagger \\, du`` to the map. Read it with
 [`weight`](@ref), [`amplitude`](@ref) and [`jump_times`](@ref).
 """
-struct JumpAmplitude{Q<:SQA.QAdd}
+struct JumpAmplitude
   weight::SQA.CNum
-  amplitude::Q
+  amplitude::SQA.QAdd
   jump_times::Vector{Symbolics.Num}
 end
 
@@ -47,11 +47,11 @@ The exact one-period map of a periodically driven Lindblad system, from ``t = 0`
 jump channels and is not expanded; [`floquet_expansion`](@ref) expands it in powers of
 ``1/\\omega_d`` into a [`PeriodMapExpansion`](@ref).
 """
-struct PeriodMap{Q<:SQA.QAdd,S<:SQA.SuperOperator}
-  hamiltonian::PeriodicGenerator{Q}
-  operators::Vector{PeriodicGenerator{Q}}
+struct PeriodMap
+  hamiltonian::PeriodicGenerator{SQA.QAdd}
+  operators::Vector{PeriodicGenerator{SQA.QAdd}}
   rates::Vector{SQA.CNum}
-  generator::PeriodicGenerator{S}
+  generator::PeriodicGenerator{SQA.SuperOperator}
 end
 
 function Base.show(io::IO, ::MIME"text/plain", Φ::PeriodMap)
@@ -68,10 +68,10 @@ Result of [`floquet_expansion`](@ref) applied to a [`PeriodMap`](@ref): a comple
 ``\\omega^{-N}``, where ``N`` is [`order`](@ref). Read it with [`superoperator`](@ref),
 [`jump_amplitudes`](@ref) and [`trace_defect`](@ref) rather than by field access.
 """
-struct PeriodMapExpansion{A<:ExpansionAlgorithm,S<:SQA.SuperOperator,Q<:SQA.QAdd}
-  superoperator::S
-  amplitudes::Vector{JumpAmplitude{Q}}
-  trace_defect::Q
+struct PeriodMapExpansion{A<:ExpansionAlgorithm}
+  superoperator::SQA.SuperOperator
+  amplitudes::Vector{JumpAmplitude}
+  trace_defect::SQA.QAdd
   algorithm::A
   order::Int
 end
@@ -129,12 +129,12 @@ struct LoweredChannel{X,F}
   rate::F
 end
 
-function lower_harmonics(lowering::SQALowering, P::PeriodicGenerator{<:SQA.QAdd})
+function lower_harmonics(lowering::SQALowering, P::PeriodicGenerator{SQA.QAdd})
   return Dict(k => lower_qadd(lowering, P[k]) for k in keys(P))
 end
 
 function check_time_independent_rate(rate::SQA.CNum, wd::Symbolics.Num, t::Symbolics.Num)
-  found = Symbolics.get_variables(ExactScalars.to_num(rate))
+  found = Symbolics.get_variables(SQA.to_num(rate))
   any(v -> isequal(v, Symbolics.unwrap(t)) || isequal(v, Symbolics.unwrap(wd)), found) &&
     throw(
       ArgumentError(
@@ -167,13 +167,13 @@ function no_jump_generator(
 end
 
 function period_map_scalars(
-  generator::PeriodicGenerator{<:SQA.SuperOperator}, ::Type{T}
+  generator::PeriodicGenerator{SQA.SuperOperator}, ::Type{T}
 ) where {T}
   return SQALowering{T}(generator), ExactCoefficients()
 end
 
 function period_map_scalars(
-  generator::PeriodicGenerator{<:SQA.SuperOperator},
+  generator::PeriodicGenerator{SQA.SuperOperator},
   parameters::Tuple{Symbolics.Num,Vararg{Symbolics.Num}},
 )
   T = Complex{ParameterScalar}
@@ -183,7 +183,7 @@ function period_map_scalars(
   return lowering, ParameterCoefficients(symbols, ones(Int, length(symbols)))
 end
 
-function period_map_lowering(generator::PeriodicGenerator{<:SQA.SuperOperator}, order::Int)
+function period_map_lowering(generator::PeriodicGenerator{SQA.SuperOperator}, order::Int)
   parameters = checked_native_parameters(generator, MAXIMUM_PARAMETERS, "the period map")
   times = [Symbolics.variable(:u, j; T=Real) for j in 1:order]
   any(u -> any(p -> isequal(p, u), parameters), times) && throw(
@@ -230,7 +230,7 @@ struct RecordTargets{S}
   zero::S
   diagonal::GradedSuperoperators{S}
   upper::GradedSuperoperators{S}
-  amplitudes::Vector{JumpAmplitude{BuiltinQAdd}}
+  amplitudes::Vector{JumpAmplitude}
 end
 
 function RecordTargets(identity::AlgebraOperator)
@@ -239,7 +239,7 @@ function RecordTargets(identity::AlgebraOperator)
     zero_superoperator,
     GradedSuperoperators{typeof(zero_superoperator)}(),
     GradedSuperoperators{typeof(zero_superoperator)}(),
-    JumpAmplitude{BuiltinQAdd}[],
+    JumpAmplitude[],
   )
 end
 
@@ -367,7 +367,7 @@ end
 function lift_graded_superoperator(
   lift::CoefficientLift, records::JumpRecords, series::GradedSuperoperators
 )
-  terms = BuiltinSuperOperator[]
+  terms = SQA.SuperOperator[]
   for (S, scale) in lift_graded(records, series)
     lift_superoperator!(terms, lift, S, scale)
   end
@@ -414,7 +414,7 @@ julia> Φ = period_map(hamiltonian_action(H) + (1 // 5) * dissipator(σ(1, 2)), 
 PeriodMap with 1 channel
 ```
 """
-function period_map(L::SQA.Lindbladian{<:SQA.QAdd}, wd::Symbolics.Num, t::Symbolics.Num)
+function period_map(L::SQA.Lindbladian{SQA.QAdd}, wd::Symbolics.Num, t::Symbolics.Num)
   hamiltonian = harmonics(SQA.hamiltonian(L), wd, t)
   require_hermitian_drive(hamiltonian)
   provenance = microscopic_provenance(L, wd, t)

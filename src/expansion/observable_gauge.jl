@@ -6,7 +6,7 @@ exact_div(a, b) = a / b
 cnum_iszero(c::SQA.CNum) = iszero(c) || iszero(SQA.simplify(c))
 
 function dual_apply(L::SQA.SuperOperator, X::SQA.QAdd)
-  total = zero(X)
+  total = zero(SQA.QAdd)
   for (left, right, c) in sandwiches(L)
     total = total + c * (right * X * left)
   end
@@ -14,9 +14,9 @@ function dual_apply(L::SQA.SuperOperator, X::SQA.QAdd)
 end
 
 function dual_periodic_apply(
-  K::PeriodicGenerator{<:SQA.SuperOperator}, X::PeriodicGenerator{Q}
-) where {Q<:SQA.QAdd}
-  components = Dict{Int,Q}()
+  K::PeriodicGenerator{SQA.SuperOperator}, X::PeriodicGenerator{SQA.QAdd}
+)
+  components = Dict{Int,SQA.QAdd}()
   for (h1, L1) in K.components, (h2, X2) in X.components
     applied = dual_apply(L1, X2)
     iszero(applied) && continue
@@ -27,19 +27,19 @@ function dual_periodic_apply(
 end
 
 function dressed_observable_average_impl(
-  action::F, K::Vector{PeriodicGenerator{T}}, O::Q, wd::Symbolics.Num, N::Int, phase
-) where {F,T,Q<:SQA.QAdd}
-  Obar = Q[zero(O) for _ in 1:N]
+  action::F, K::Vector{PeriodicGenerator{T}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int, phase
+) where {F,T}
+  Obar = SQA.QAdd[zero(SQA.QAdd) for _ in 1:N]
   Obar[1] = O
   N == 1 && return Obar
-  prev = Vector{PeriodicGenerator{Q}}(undef, N)
+  prev = Vector{PeriodicGenerator{SQA.QAdd}}(undef, N)
   prev[1] = periodic_generator(Dict(0 => O), wd)
-  zero_p = periodic_generator(Dict{Int,Q}(), wd)
+  zero_p = periodic_generator(Dict{Int,SQA.QAdd}(), wd)
   for n in 2:N
     prev[n] = zero_p
   end
   for p in 1:(N - 1)
-    next = Vector{PeriodicGenerator{Q}}(undef, N)
+    next = Vector{PeriodicGenerator{SQA.QAdd}}(undef, N)
     for n in 1:p
       next[n] = zero_p
     end
@@ -62,16 +62,13 @@ function dressed_observable_average_impl(
 end
 
 function dressed_observable_average(
-  K::Vector{<:PeriodicGenerator{<:SQA.QAdd}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int
+  K::Vector{PeriodicGenerator{SQA.QAdd}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int
 )
   return dressed_observable_average_impl(SQA.commutator, K, O, wd, N, im)
 end
 
 function dressed_observable_average(
-  K::Vector{<:PeriodicGenerator{<:SQA.SuperOperator}},
-  O::SQA.QAdd,
-  wd::Symbolics.Num,
-  N::Int,
+  K::Vector{PeriodicGenerator{SQA.SuperOperator}}, O::SQA.QAdd, wd::Symbolics.Num, N::Int
 )
   return dressed_observable_average_impl(dual_periodic_apply, K, O, wd, N, 1)
 end
@@ -232,15 +229,15 @@ end
 
 abstract type AbstractObservableSolver end
 
-struct PhaseQuadratureSolver{Q<:SQA.QAdd} <: AbstractObservableSolver
+struct PhaseQuadratureSolver <: AbstractObservableSolver
   space_index::Int
   is_position::Bool
   coeff::SQA.CNum
-  conj_op::Q
+  conj_op::SQA.QAdd
 end
 
-struct InvolutoryObservableSolver{Q<:SQA.QAdd} <: AbstractObservableSolver
-  centered::Q
+struct InvolutoryObservableSolver <: AbstractObservableSolver
+  centered::SQA.QAdd
   scale::SQA.CNum
 end
 
@@ -265,7 +262,7 @@ struct SemisimpleGradingSolver <: AbstractObservableSolver
 end
 
 function find_conjugate_name(
-  generator::PeriodicGenerator{<:SQA.QAdd}, space_index::Int, want_momentum::Bool
+  generator::PeriodicGenerator{SQA.QAdd}, space_index::Int, want_momentum::Bool
 )
   for (_, comp) in generator.components, (term, _) in comp, op in term.ops
     only(SQA.acts_on(op)) == space_index || continue
@@ -279,7 +276,7 @@ function find_conjugate_name(
 end
 
 function find_conjugate_name(
-  generator::PeriodicGenerator{<:SQA.SuperOperator}, space_index::Int, want_momentum::Bool
+  generator::PeriodicGenerator{SQA.SuperOperator}, space_index::Int, want_momentum::Bool
 )
   for (_, comp) in generator.components, (left, right, _) in sandwiches(comp)
     for q in (left, right), (term, _) in q, op in term.ops
@@ -424,13 +421,13 @@ function classify_observable(O::SQA.QAdd, generator::PeriodicGenerator)
   )
 end
 
-function solve_closed_static(solver::PhaseQuadratureSolver, R::SQA.QAdd{A}) where {A}
-  iszero(R) && return zero(R)
-  S_raw = zero(R)
+function solve_closed_static(solver::PhaseQuadratureSolver, R::SQA.QAdd)
+  iszero(R) && return zero(SQA.QAdd)
+  S_raw = zero(SQA.QAdd)
   for (term, c) in R
-    other_ops = SQA.Op{A}[]
-    x_ops = SQA.Op{A}[]
-    p_ops = SQA.Op{A}[]
+    other_ops = SQA.Op[]
+    x_ops = SQA.Op[]
+    p_ops = SQA.Op[]
     for op in term.ops
       if only(SQA.acts_on(op)) == solver.space_index
         if SQA.is_position(op)
@@ -444,15 +441,15 @@ function solve_closed_static(solver::PhaseQuadratureSolver, R::SQA.QAdd{A}) wher
         push!(other_ops, op)
       end
     end
-    prod_other = one(R)
+    prod_other = one(SQA.QAdd)
     for op in other_ops
       prod_other = prod_other * qadd(op)
     end
-    prod_x = one(R)
+    prod_x = one(SQA.QAdd)
     for op in x_ops
       prod_x = prod_x * qadd(op)
     end
-    prod_p = one(R)
+    prod_p = one(SQA.QAdd)
     for op in p_ops
       prod_p = prod_p * qadd(op)
     end
@@ -470,7 +467,7 @@ function solve_closed_static(solver::PhaseQuadratureSolver, R::SQA.QAdd{A}) wher
 end
 
 function solve_closed_static(solver::InvolutoryObservableSolver, R::SQA.QAdd)
-  iszero(R) && return zero(R)
+  iszero(R) && return zero(SQA.QAdd)
   return SQA.simplify(exact_div(-im, 4 * solver.scale) * SQA.commutator(solver.centered, R))
 end
 
@@ -495,30 +492,29 @@ function ladder_pair(grading::SiteGrading)
 end
 
 function op_dual_eigen_branches(
-  op::SQA.Op{A}, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
-) where {A}
-  Q = SQA.QAdd{A}
+  op::SQA.Op, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
+)
   s = only(SQA.acts_on(op))
   hg = get(h0_sites, s, nothing)
   qg = get(q_sites, s, nothing)
   if isnothing(hg) && isnothing(qg)
-    return Tuple{Q,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
   end
   ref = isnothing(hg) ? qg : hg
   if ref.kind == GRADING_BOSON
     sign = SQA.is_create(op) ? 1 : -1
     eh = isnothing(hg) ? zero(SQA.CNum) : sign * hg.weight
     eq = isnothing(qg) ? zero(SQA.CNum) : sign * qg.weight
-    return Tuple{Q,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
   elseif ref.kind == GRADING_LEVEL
     i, j = SQA.transition_levels(op)
     eh = isnothing(hg) ? zero(SQA.CNum) : hg.eigenvalues[i] - hg.eigenvalues[j]
     eq = isnothing(qg) ? zero(SQA.CNum) : qg.eigenvalues[i] - qg.eigenvalues[j]
-    return Tuple{Q,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), eh, eq)]
   end
   op_axis = SQA.operator_axis(op)
   if op_axis == ref.axis
-    return Tuple{Q,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(qadd(op), zero(SQA.CNum), zero(SQA.CNum))]
   end
   a1, _ = cyclic_axes(ref.axis)
   plus_op, minus_op = ladder_pair(ref)
@@ -526,23 +522,24 @@ function op_dual_eigen_branches(
   step_h = isnothing(hg) ? zero(SQA.CNum) : mult * hg.weight
   step_q = isnothing(qg) ? zero(SQA.CNum) : mult * qg.weight
   if op_axis == a1
-    return Tuple{Q,SQA.CNum,SQA.CNum}[
+    return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[
       (plus_op, step_h, step_q), (minus_op, -step_h, -step_q)
     ]
   end
-  return Tuple{Q,SQA.CNum,SQA.CNum}[
+  return Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[
     (-im * plus_op, step_h, step_q), (im * minus_op, -step_h, -step_q)
   ]
 end
 
 function term_dual_branches(
-  term::SQA.QTerm{A}, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
-) where {A}
-  Q = SQA.QAdd{A}
-  branches = Tuple{Q,SQA.CNum,SQA.CNum}[(one(Q), zero(SQA.CNum), zero(SQA.CNum))]
+  term::SQA.QTerm, h0_sites::Dict{Int,SiteGrading}, q_sites::Dict{Int,SiteGrading}
+)
+  branches = Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[(
+    one(SQA.QAdd), zero(SQA.CNum), zero(SQA.CNum)
+  )]
   for op in term.ops
     op_branches = op_dual_eigen_branches(op, h0_sites, q_sites)
-    next_branches = Tuple{Q,SQA.CNum,SQA.CNum}[]
+    next_branches = Tuple{SQA.QAdd,SQA.CNum,SQA.CNum}[]
     for (acc_op, acc_h, acc_q) in branches, (f_op, fh, fq) in op_branches
       push!(next_branches, (acc_op * f_op, acc_h + fh, acc_q + fq))
     end
@@ -552,8 +549,8 @@ function term_dual_branches(
 end
 
 function solve_closed_static(solver::SemisimpleGradingSolver, R::SQA.QAdd)
-  iszero(R) && return zero(R)
-  result = zero(R)
+  iszero(R) && return zero(SQA.QAdd)
+  result = zero(SQA.QAdd)
   for (term, c) in R
     for (op_part, eig, _) in term_dual_branches(term, solver.sites, solver.sites)
       cnum_iszero(eig) && continue
@@ -729,14 +726,14 @@ function solve_open_residual(solver::SemisimpleGradingSolver, Δ::SQA.QAdd)
 end
 
 function solve_observable_static_series(
-  solver::S, ::Q, Obar::Vector{Q}, ord::Int, ::Type{Q}
-) where {S<:AbstractObservableSolver,Q<:SQA.QAdd}
+  solver::S, ::SQA.QAdd, Obar::Vector{SQA.QAdd}, ord::Int, ::Type{SQA.QAdd}
+) where {S<:AbstractObservableSolver}
   static, _ = solve_static_series(
     residual -> solve_closed_static(solver, residual),
     SQA.commutator,
     SQA.simplify,
     Obar,
-    zero(Q),
+    zero(SQA.QAdd),
     im,
     ord,
   )
@@ -744,13 +741,13 @@ function solve_observable_static_series(
 end
 
 function solve_observable_static_series(
-  solver::S, O::SQA.QAdd, Obar::Vector{<:SQA.QAdd}, ord::Int, ::Type{SO}
-) where {S<:AbstractObservableSolver,SO<:SQA.SuperOperator}
+  solver::S, O::SQA.QAdd, Obar::Vector{SQA.QAdd}, ord::Int, ::Type{SQA.SuperOperator}
+) where {S<:AbstractObservableSolver}
   static, _ = solve_static_series(
     residual -> begin
       H_n = solve_closed_static(solver, residual)
       S_unit = if iszero(H_n)
-        zero(SO)
+        zero(SQA.SuperOperator)
       else
         SQA.SuperOperator(SQA.hamiltonian_action(H_n))
       end
@@ -761,7 +758,7 @@ function solve_observable_static_series(
     dual_apply,
     SQA.simplify,
     Obar,
-    zero(SO),
+    zero(SQA.SuperOperator),
     1,
     ord,
   )
@@ -771,21 +768,25 @@ end
 function apply_static_gauge(
   gauge::ObservableGauge,
   base::FloquetExpansion{
-    <:ExpansionAlgorithm,PeriodicGenerator{Q},Q,<:Completion,<:FloquetProvenance
+    <:ExpansionAlgorithm,
+    PeriodicGenerator{SQA.QAdd},
+    SQA.QAdd,
+    <:Completion,
+    <:FloquetProvenance,
   },
   final_algorithm::ExpansionAlgorithm,
-) where {Q<:SQA.QAdd}
+)
   generator = base.generator
   ord = base.order
   O = gauge.observable
   solver = classify_observable(O, generator)
   base_eff = getfield(base, :effective_components)
-  ord == 1 && return finalize_static_gauge(base, Q[], base_eff, final_algorithm)
+  ord == 1 && return finalize_static_gauge(base, SQA.QAdd[], base_eff, final_algorithm)
 
   Obar = dressed_observable_average(
     getfield(base, :micromotion_components), O, generator.wd, ord
   )
-  S = solve_observable_static_series(solver, O, Obar, ord, Q)
+  S = solve_observable_static_series(solver, O, Obar, ord, SQA.QAdd)
   eff = series_ad_transform(S, base_eff, -generator_phase(generator), ord)
   return finalize_static_gauge(base, S, eff, final_algorithm)
 end
@@ -793,21 +794,26 @@ end
 function apply_static_gauge(
   gauge::ObservableGauge,
   base::FloquetExpansion{
-    <:ExpansionAlgorithm,PeriodicGenerator{SO},SO,<:Completion,<:FloquetProvenance
+    <:ExpansionAlgorithm,
+    PeriodicGenerator{SQA.SuperOperator},
+    SQA.SuperOperator,
+    <:Completion,
+    <:FloquetProvenance,
   },
   final_algorithm::ExpansionAlgorithm,
-) where {SO<:SQA.SuperOperator}
+)
   generator = base.generator
   ord = base.order
   O = gauge.observable
   solver = classify_observable(O, generator)
   base_eff = getfield(base, :effective_components)
-  ord == 1 && return finalize_static_gauge(base, SO[], base_eff, final_algorithm)
+  ord == 1 &&
+    return finalize_static_gauge(base, SQA.SuperOperator[], base_eff, final_algorithm)
 
   Obar = dressed_observable_average(
     getfield(base, :micromotion_components), O, generator.wd, ord
   )
-  S = solve_observable_static_series(solver, O, Obar, ord, SO)
+  S = solve_observable_static_series(solver, O, Obar, ord, SQA.SuperOperator)
   eff = series_ad_transform(S, base_eff, -generator_phase(generator), ord)
   return finalize_static_gauge(base, S, eff, final_algorithm)
 end

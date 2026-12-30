@@ -71,11 +71,11 @@ function quasienergy_operator(
   return QuasienergyOperator{T}(blocks, nmax)
 end
 
-function QuasienergyOperator(G::PeriodicGenerator{<:SQA.QAdd}, nmax::Int)
+function QuasienergyOperator(G::PeriodicGenerator{SQA.QAdd}, nmax::Int)
   return quasienergy_operator(G, nmax, one(SQA.QAdd), hamiltonian_quasienergy_component)
 end
 
-function QuasienergyOperator(G::PeriodicGenerator{<:SQA.SuperOperator}, nmax::Int)
+function QuasienergyOperator(G::PeriodicGenerator{SQA.SuperOperator}, nmax::Int)
   return quasienergy_operator(
     G, nmax, one(SQA.SuperOperator), liouvillian_quasienergy_component
   )
