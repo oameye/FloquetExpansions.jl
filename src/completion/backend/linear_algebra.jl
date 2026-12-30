@@ -1,112 +1,3 @@
-struct MatrixSolvePlan
-  lower::CompletionMatrix
-  upper::CompletionMatrix
-  permutation::Vector{Int}
-  inverse_diagonal::Vector{CompletionScalar}
-end
-
-function swap_matrix_solve_rows!(
-  lower::CompletionMatrix,
-  upper::CompletionMatrix,
-  permutation::Vector{Int},
-  k::Int,
-  pivot_row::Int,
-)
-  k == pivot_row && return nothing
-  for column in axes(upper, 2)
-    upper[k, column], upper[pivot_row, column] = upper[pivot_row, column], upper[k, column]
-  end
-  for column in 1:(k - 1)
-    lower[k, column], lower[pivot_row, column] = lower[pivot_row, column], lower[k, column]
-  end
-  permutation[k], permutation[pivot_row] = permutation[pivot_row], permutation[k]
-  return nothing
-end
-
-function eliminate_matrix_solve_column!(
-  lower::CompletionMatrix, upper::CompletionMatrix, k::Int, pivot::CompletionScalar, n::Int
-)
-  for row in (k + 1):n
-    entry = simplify_scalar(upper[row, k])
-    structurally_zero(entry) && continue
-    factor = simplify_scalar(scalar_quotient(entry, pivot))
-    lower[row, k] = factor
-    upper[row, k] = completion_zero()
-    for column in (k + 1):n
-      upper[row, column] = simplify_scalar(upper[row, column] - factor * upper[k, column])
-    end
-  end
-  return nothing
-end
-
-function matrix_solve_plan(A::CompletionMatrix, conditions::CompletionConditions)
-  n, m = size(A)
-  n == m || throw(DimensionMismatch("solve matrix must be square"))
-
-  lower = completion_identity(n)
-  upper = copy(A)
-  permutation = collect(1:n)
-  inverse_diagonal = Vector{CompletionScalar}(undef, n)
-  for k in 1:n
-    pivot_row = choose_pivot_row(upper, k, conditions)
-    pivot_row == 0 &&
-      throw(ArgumentError("matrix is singular on the current symbolic stratum"))
-    swap_matrix_solve_rows!(lower, upper, permutation, k, pivot_row)
-
-    pivot = simplify_scalar(upper[k, k])
-    structurally_nonzero(pivot, conditions) || require_regularity!(conditions, pivot)
-    upper[k, k] = pivot
-    inverse_diagonal[k] = simplify_scalar(scalar_quotient(completion_one(), pivot))
-    eliminate_matrix_solve_column!(lower, upper, k, pivot, n)
-  end
-
-  return MatrixSolvePlan(lower, upper, permutation, inverse_diagonal)
-end
-
-function apply_solve_plan(plan::MatrixSolvePlan, B::CompletionMatrix)
-  n = size(plan.upper, 1)
-  size(B, 1) == n || throw(DimensionMismatch("right-hand side has incompatible row count"))
-
-  rhs = completion_matrix_zeros(n, size(B, 2))
-  for column in axes(B, 2), row in 1:n
-    rhs[row, column] = B[plan.permutation[row], column]
-  end
-  forward = unit_lower_triangular_solve(plan.lower, rhs)
-
-  result = completion_matrix_zeros(n, size(B, 2))
-  for column in axes(B, 2), row in n:-1:1
-    residual = forward[row, column]
-    for trailing in (row + 1):n
-      residual -= plan.upper[row, trailing] * result[trailing, column]
-    end
-    result[row, column] = simplify_scalar(residual * plan.inverse_diagonal[row])
-  end
-  return result
-end
-
-function planned_series_solve(
-  A::MatrixSeries, B::MatrixSeries, N::Int, conditions::CompletionConditions
-)
-  validate_series_order(N)
-  n, m = validate_matrix_series(A)
-  n == m || throw(DimensionMismatch("left matrix series must be square"))
-  b_rows, b_columns = validate_matrix_series(B)
-  b_rows == n ||
-    throw(DimensionMismatch("matrix-series right-hand side has incompatible rows"))
-
-  plan = matrix_solve_plan(A[1], conditions)
-  result = [completion_matrix_zeros(n, b_columns) for _ in 0:N]
-  for order in 0:N
-    rhs = copy(matrix_coefficient(B, order, b_rows, b_columns))
-    for k in 1:order
-      k + 1 <= length(A) || continue
-      rhs -= A[k + 1] * result[order - k + 1]
-    end
-    result[order + 1] = apply_solve_plan(plan, rhs)
-  end
-  return result
-end
-
 struct LowerTriangularSolvePlan
   lower::CompletionMatrix
   inverse_diagonal::Vector{CompletionScalar}
@@ -192,11 +83,17 @@ function planned_undo_congruence_factor(
     throw(DimensionMismatch("congruence transform has incompatible dimensions"))
 
   adjoint_T = Matrix{CompletionScalar}(adjoint(T))
-  plan = matrix_solve_plan(adjoint_T, conditions)
+  plan = LinearAlgebra.lu(adjoint_T)
+  structurally_zero(plan.det) &&
+    throw(ArgumentError("matrix is singular on the current symbolic stratum"))
+  for pivot in plan.assumed_nonzero
+    structurally_nonzero(pivot, conditions) || require_regularity!(conditions, pivot)
+  end
+
   result = Vector{CompletionMatrix}(undef, N + 1)
   for order in 0:N
     coefficient = matrix_coefficient(factor, order, rows, columns)
-    result[order + 1] = apply_solve_plan(plan, coefficient)
+    result[order + 1] = simplify_scalar.(plan \ coefficient)
   end
   return result
 end

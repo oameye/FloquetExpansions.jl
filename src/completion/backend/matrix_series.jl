@@ -457,35 +457,6 @@ function scalar_series_sqrt(a::ScalarSeries, N::Int, conditions::CompletionCondi
   return result
 end
 
-function choose_pivot_row(
-  A::CompletionMatrix, column::Int, conditions::CompletionConditions
-)
-  n = size(A, 1)
-  fallback = 0
-  for row in column:n
-    pivot = A[row, column]
-    structurally_zero(pivot) && continue
-    structurally_nonzero(pivot, conditions) && return row
-    fallback == 0 && (fallback = row)
-  end
-  return fallback
-end
-
-function unit_lower_triangular_solve(L::CompletionMatrix, B::CompletionMatrix)
-  n, m = size(L)
-  n == m || throw(DimensionMismatch("triangular solve matrix must be square"))
-  size(B, 1) == n || throw(DimensionMismatch("right-hand side has incompatible row count"))
-  result = completion_matrix_zeros(n, size(B, 2))
-  for column in axes(B, 2), i in 1:n
-    residual = B[i, column]
-    for j in 1:(i - 1)
-      residual -= L[i, j] * result[j, column]
-    end
-    result[i, column] = simplify_scalar(residual)
-  end
-  return result
-end
-
 function apply_congruence(series::MatrixSeries, T::CompletionMatrix, N::Int)
   validate_series_order(N)
   n, m = validate_matrix_series(series)
