@@ -95,6 +95,9 @@ end
   JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
     gram_expansion, Gram(), gram_frame
   )
+  JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
+    gram_expansion, Gram()
+  )
 
   pauli = PauliSpace(:jet_completion_pauli)
   σx = Pauli(pauli, :sigma, 1)
@@ -108,10 +111,16 @@ end
   JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
     recursive_expansion, Gram(), recursive_frame
   )
+  JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
+    recursive_expansion, Gram()
+  )
 
   spectral_frame = JumpBasis(σz, σy)
   JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
     recursive_expansion, Spectral(), spectral_frame
+  )
+  JET.@test_opt target_modules = (FloquetExpansions,) positive_completion(
+    recursive_expansion, Spectral()
   )
 
   completion = positive_completion(gram_expansion, Gram(), gram_frame)

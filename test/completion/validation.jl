@@ -109,23 +109,26 @@ function validate_retained_contract(completion, expansion, frame, retained_order
   return nothing
 end
 
-@testset "public completion API is inferred for fixed frames" begin
+@testset "public completion API is inferred for fixed and automatic frames" begin
   fock = FockSpace(:cp_validation_inference)
   a = Destroy(fock, :a)
   frame = JumpBasis(a)
   @variables ω::Real t::Real
 
   expansion = floquet_expansion(dissipator(a), ω, t, VanVleck(), 1)
+  lowered = floquet_expansion(SQA.SuperOperator(dissipator(a)), ω, t, VanVleck(), 1)
 
-  # Automatic frame discovery has runtime-dependent arity by design. Exercise it as a public
-  # path, while keeping strict inference checks on the fixed-frame entry points.
-  gram_auto = positive_completion(expansion, Gram())
-  spectral_auto = positive_completion(expansion, Spectral())
+  gram_auto = @inferred positive_completion(expansion, Gram())
+  spectral_auto = @inferred positive_completion(expansion, Spectral())
+  gram_lowered_auto = @inferred positive_completion(lowered, Gram())
+  spectral_lowered_auto = @inferred positive_completion(lowered, Spectral())
   gram = @inferred positive_completion(expansion, Gram(), frame)
   spectral = @inferred positive_completion(expansion, Spectral(), frame)
 
   @test jump_basis(gram_auto) == frame
   @test jump_basis(spectral_auto) == frame
+  @test jump_basis(gram_lowered_auto) == frame
+  @test jump_basis(spectral_lowered_auto) == frame
   @test isconcretetype(typeof(gram_auto))
   @test isconcretetype(typeof(spectral_auto))
 
