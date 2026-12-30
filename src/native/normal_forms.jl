@@ -82,14 +82,10 @@ end
 function apply_static_gauge(
   gauge::BirkhoffNormalForm,
   base::FloquetExpansion{
-    <:ExpansionAlgorithm,
-    PeriodicGenerator{SQA.QAdd},
-    SQA.QAdd,
-    <:Completion,
-    <:FloquetProvenance,
+    <:ExpansionAlgorithm,PeriodicGenerator{Q},Q,<:Completion,<:FloquetProvenance
   },
   final_algorithm::ExpansionAlgorithm,
-)
+) where {Q<:SQA.QAdd}
   ord = base.order
   base_eff = getfield(base, :effective_components)
   h0_sites, q_sites = birkhoff_gradings(base_eff[1], gauge.grading)
@@ -118,14 +114,10 @@ end
 function apply_static_gauge(
   gauge::BirkhoffNormalForm,
   base::FloquetExpansion{
-    <:ExpansionAlgorithm,
-    PeriodicGenerator{SQA.SuperOperator},
-    SQA.SuperOperator,
-    <:Completion,
-    <:FloquetProvenance,
+    <:ExpansionAlgorithm,PeriodicGenerator{SO},SO,<:Completion,<:FloquetProvenance
   },
   final_algorithm::ExpansionAlgorithm,
-)
+) where {SO<:SQA.SuperOperator}
   ord = base.order
   base_eff = getfield(base, :effective_components)
   H0 = try
@@ -175,10 +167,10 @@ function level_unit_operators(lowering::SQALowering)
   sites = lowering.sites
   dims = [site.levels for site in sites]
   d = prod(dims)
-  site_units = Vector{Matrix{SQA.QAdd}}(undef, length(sites))
+  site_units = Vector{Matrix{BuiltinQAdd}}(undef, length(sites))
   for (s, site) in pairs(sites)
     ns = site.levels
-    mat = Matrix{SQA.QAdd}(undef, ns, ns)
+    mat = Matrix{BuiltinQAdd}(undef, ns, ns)
     for j in 1:ns, i in 1:ns
       if site.pauli
         space = SQA.PauliSpace(site.name)
@@ -213,7 +205,7 @@ function level_unit_operators(lowering::SQALowering)
     end
     site_units[s] = mat
   end
-  units = Matrix{SQA.QAdd}(undef, d, d)
+  units = Matrix{BuiltinQAdd}(undef, d, d)
   for j in 1:d, i in 1:d
     rem_i = i - 1
     rem_j = j - 1
@@ -232,10 +224,10 @@ function level_unit_operators(lowering::SQALowering)
 end
 
 function lift_level_matrix(
-  units::Matrix{SQA.QAdd}, M::Matrix{T}, coefficients::ExactCoefficients
+  units::Matrix{BuiltinQAdd}, M::Matrix{T}, coefficients::ExactCoefficients
 ) where {T}
   d = size(M, 1)
-  out = zero(SQA.QAdd)
+  out = zero(BuiltinQAdd)
   for j in 1:d, i in 1:d
     iszero(M[i, j]) && continue
     out = out + lift_coefficient(coefficients, M[i, j]) * units[i, j]
@@ -244,9 +236,9 @@ function lift_level_matrix(
 end
 
 function lift_level_superoperator_matrix(
-  units::Matrix{SQA.QAdd}, S::Matrix{T}, d::Int, coefficients::ExactCoefficients
+  units::Matrix{BuiltinQAdd}, S::Matrix{T}, d::Int, coefficients::ExactCoefficients
 ) where {T}
-  out = zero(SQA.SuperOperator)
+  out = zero(BuiltinSuperOperator)
   for c2 in 1:d, c1 in 1:d
     col = (c2 - 1) * d + c1
     for r2 in 1:d, r1 in 1:d
@@ -322,14 +314,14 @@ function level_qadd_matrix(lowering::SQALowering{T,R}, q::SQA.QAdd, d::Int) wher
 end
 
 function solve_block_diagonal_closed_sylvester(
-  generator::PeriodicGenerator{SQA.QAdd}, P::SQA.QAdd, base_eff::Vector{SQA.QAdd}, ord::Int
-)
+  generator::PeriodicGenerator{Q}, P::SQA.QAdd, base_eff::Vector{Q}, ord::Int
+) where {Q<:SQA.QAdd}
   T = Complex{Rational{BigInt}}
-  super_components = Dict{Int,SQA.SuperOperator}(
+  super_components = Dict{Int,BuiltinSuperOperator}(
     k => SQA.SuperOperator(SQA.hamiltonian_action(H)) for (k, H) in generator.components
   )
   super_components[0] =
-    get(super_components, 0, zero(SQA.SuperOperator)) +
+    get(super_components, 0, zero(BuiltinSuperOperator)) +
     SQA.SuperOperator(SQA.hamiltonian_action(P))
   lowering = SQALowering{T}(PeriodicGenerator(super_components, generator.wd))
   is_pure_level_algebra(lowering.algebra) || throw(
@@ -382,11 +374,11 @@ function solve_block_diagonal_closed_sylvester(
   )
   units = level_unit_operators(lowering)
   coeffs = ExactCoefficients()
-  S = SQA.QAdd[lift_level_matrix(units, M, coeffs) for M in S_mats]
+  S = BuiltinQAdd[lift_level_matrix(units, M, coeffs) for M in S_mats]
   eff = if all(iszero, S)
     copy(base_eff)
   else
-    SQA.QAdd[lift_level_matrix(units, M, coeffs) for M in eff_mats]
+    BuiltinQAdd[lift_level_matrix(units, M, coeffs) for M in eff_mats]
   end
   return S, eff
 end
@@ -394,14 +386,10 @@ end
 function apply_static_gauge(
   gauge::BlockDiagonal,
   base::FloquetExpansion{
-    <:ExpansionAlgorithm,
-    PeriodicGenerator{SQA.QAdd},
-    SQA.QAdd,
-    <:Completion,
-    <:FloquetProvenance,
+    <:ExpansionAlgorithm,PeriodicGenerator{Op},Op,<:Completion,<:FloquetProvenance
   },
   final_algorithm::ExpansionAlgorithm,
-)
+) where {Op<:SQA.QAdd}
   generator = base.generator
   ord = base.order
   base_eff = getfield(base, :effective_components)
@@ -458,14 +446,10 @@ end
 function apply_static_gauge(
   gauge::BlockDiagonal,
   base::FloquetExpansion{
-    <:ExpansionAlgorithm,
-    PeriodicGenerator{SQA.SuperOperator},
-    SQA.SuperOperator,
-    <:Completion,
-    <:FloquetProvenance,
+    <:ExpansionAlgorithm,PeriodicGenerator{SO},SO,<:Completion,<:FloquetProvenance
   },
   final_algorithm::ExpansionAlgorithm,
-)
+) where {SO<:SQA.SuperOperator}
   generator = base.generator
   ord = base.order
   base_eff = getfield(base, :effective_components)
@@ -476,7 +460,7 @@ function apply_static_gauge(
   augmented[0] =
     get(augmented, 0, zero(SQA.SuperOperator)) +
     SQA.SuperOperator(SQA.hamiltonian_action(P))
-  lowering = SQALowering{T}(PeriodicGenerator(augmented, generator.wd))
+  lowering = SQALowering{T}(periodic_generator(augmented, generator.wd))
   is_pure_level_algebra(lowering.algebra) || throw(
     ArgumentError(
       "open-system BlockDiagonal requires a pure finite-level algebra " *
@@ -570,13 +554,15 @@ function apply_static_gauge(
   )
   units = level_unit_operators(lowering)
   coeffs = ExactCoefficients()
-  S = SQA.SuperOperator[
+  S = BuiltinSuperOperator[
     lift_level_superoperator_matrix(units, M, d, coeffs) for M in S_mats
   ]
   eff = if all(iszero, S)
     copy(base_eff)
   else
-    SQA.SuperOperator[lift_level_superoperator_matrix(units, M, d, coeffs) for M in eff_mats]
+    BuiltinSuperOperator[
+      lift_level_superoperator_matrix(units, M, d, coeffs) for M in eff_mats
+    ]
   end
   return finalize_static_gauge(base, S, eff, final_algorithm)
 end

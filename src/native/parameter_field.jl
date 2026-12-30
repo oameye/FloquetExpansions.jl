@@ -310,7 +310,7 @@ function collect_parameters!(found::Vector{Symbolics.Num}, c::SQA.CNum)
   return found
 end
 
-function native_parameters(generator::PeriodicGenerator{SQA.SuperOperator})
+function native_parameters(generator::PeriodicGenerator{<:SQA.SuperOperator})
   found = Symbolics.Num[]
   for (_, L) in generator.components, (_, _, c) in sandwiches(L)
     collect_parameters!(found, c)
@@ -319,7 +319,7 @@ function native_parameters(generator::PeriodicGenerator{SQA.SuperOperator})
 end
 
 function checked_native_parameters(
-  generator::PeriodicGenerator{SQA.SuperOperator}, limit::Int, method::String
+  generator::PeriodicGenerator{<:SQA.SuperOperator}, limit::Int, method::String
 )
   parameters = native_parameters(generator)
   any(p -> isequal(p, generator.wd), parameters) && throw(
@@ -437,7 +437,7 @@ function build_simplicial_cone(
 end
 
 function native_coefficients(
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   negative::Tuple{Vararg{Symbolics.Num}},
   assumptions::Tuple{Vararg{Symbolics.Num}}=(),
 )
@@ -465,7 +465,7 @@ end
 function native_expansion_data(
   ::ExactCoefficients,
   algorithm::Union{BlochFeshbach,HoriDeprit},
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
 )
@@ -475,7 +475,7 @@ end
 function native_expansion_data(
   coefficients::ParameterCoefficients,
   algorithm::Union{BlochFeshbach,HoriDeprit},
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
 )

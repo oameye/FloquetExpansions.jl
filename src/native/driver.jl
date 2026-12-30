@@ -21,7 +21,7 @@ end
 function native_expansion_data(
   ::Type{T},
   algorithm::Union{BlochFeshbach,HoriDeprit},
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
 ) where {T}
@@ -33,12 +33,12 @@ end
 function native_expansion_data(
   lowering::SQALowering,
   algorithm::Union{BlochFeshbach,HoriDeprit},
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
 )
   L = lower_generator(lowering, generator)
-  haskey(L, 0) || (L[0] = lower_liouvillian(lowering, zero(SQA.SuperOperator)))
+  haskey(L, 0) || (L[0] = lower_liouvillian(lowering, zero(BuiltinSuperOperator)))
   representation = AlgebraicLiouvilleRepresentation(lowering.algebra, gauge_degree)
   for (_, X) in L
     ensure_superoperator!(representation, X)
@@ -50,7 +50,7 @@ end
 
 function native_expansion_data(
   algorithm::Union{BlochFeshbach,HoriDeprit},
-  generator::PeriodicGenerator{SQA.SuperOperator},
+  generator::PeriodicGenerator{<:SQA.SuperOperator},
   N::Int,
   gauge_degree::Int,
 )
@@ -73,11 +73,11 @@ lift_coefficient(::ExactCoefficients, c::Complex{<:Rational}) = convert(SQA.CNum
 struct CoefficientLift{L<:SQALowering,F}
   lowering::L
   coefficient::F
-  monomials::Dict{Monomial,SQA.QAdd}
+  monomials::Dict{Monomial,BuiltinQAdd}
 end
 
 function CoefficientLift(lowering::SQALowering, coefficient)
-  return CoefficientLift(lowering, coefficient, Dict{Monomial,SQA.QAdd}())
+  return CoefficientLift(lowering, coefficient, Dict{Monomial,BuiltinQAdd}())
 end
 
 function lift_monomial!(lift::CoefficientLift, X::Monomial)
@@ -91,7 +91,7 @@ function lift_operator(lift::CoefficientLift, X::AlgebraOperator)
 end
 
 function lift_superoperator!(
-  target::Vector{SQA.SuperOperator},
+  target::Vector{BuiltinSuperOperator},
   lift::CoefficientLift,
   S::AlgebraSuperoperator,
   scale::SQA.CNum,
@@ -108,15 +108,15 @@ end
 
 function lift_scaled_sum(lift::CoefficientLift, pieces)
   return sum(
-    SQA.QAdd[
+    BuiltinQAdd[
       (lift_coefficient(lift.coefficient, c) * scale) * lift_monomial!(lift, monomial) for
       (X, scale) in pieces for (monomial, c) in X.terms
     ];
-    init=zero(SQA.QAdd),
+    init=zero(BuiltinQAdd),
   )
 end
 
 function lift_superoperator(lift::CoefficientLift, S::AlgebraSuperoperator)
-  terms = lift_superoperator!(SQA.SuperOperator[], lift, S, one(SQA.CNum))
-  return isempty(terms) ? zero(SQA.SuperOperator) : SQA.expand_completeness(sum(terms))
+  terms = lift_superoperator!(BuiltinSuperOperator[], lift, S, one(SQA.CNum))
+  return isempty(terms) ? zero(BuiltinSuperOperator) : SQA.expand_completeness(sum(terms))
 end

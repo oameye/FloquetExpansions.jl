@@ -10,7 +10,7 @@ See also `JumpBasis`, [`kossakowski_component`](@ref), [`hamiltonian`](@ref).
 """
 function SQA.kossakowski(
   expansion::FloquetExpansion{G,P,E}, basis::SQA.JumpBasis
-) where {G,P<:PeriodicGenerator{SQA.SuperOperator},E<:SQA.SuperOperator}
+) where {G,P<:PeriodicGenerator{<:SQA.SuperOperator},E<:SQA.SuperOperator}
   return SQA.kossakowski(effective_generator(expansion), basis)
 end
 
@@ -40,23 +40,23 @@ julia> raw = floquet_expansion(hamiltonian_action(H) + γ * dissipator(σminus),
 julia> basis = JumpBasis(σx, σy, σz);
 
 julia> d = kossakowski_component(raw, basis, 1)
-3×3 Matrix{SecondQuantizedAlgebra.Coeff}:
+3×3 Matrix{ExactScalars.ExactScalar}:
  0  0  0
  0  0  0
  0  0  0
 
 julia> d = kossakowski_component(raw, basis, 2)
-3×3 Matrix{SecondQuantizedAlgebra.Coeff}:
- 0                            …  0
- ((1//4)*(E^2)*im*γ) / (ω^2)     0
- 0                               ((1//2)*(E^2)*γ) / (ω^2)
+3×3 Matrix{ExactScalars.ExactScalar}:
+ 0                             …  0
+ (((1//4)*(E^2)*γ) / (ω^2))im     0
+ 0                                ((1//2)*(E^2)*γ) / (ω^2)
 ```
 
 See also `JumpBasis`, [`kossakowski`](@ref), [`effective_component`](@ref).
 """
 function kossakowski_component(
   expansion::FloquetExpansion{G,P,E}, basis::SQA.JumpBasis, n::Int
-) where {G,P<:PeriodicGenerator{SQA.SuperOperator},E<:SQA.SuperOperator}
+) where {G,P<:PeriodicGenerator{<:SQA.SuperOperator},E<:SQA.SuperOperator}
   return SQA.kossakowski(effective_component(expansion, n), basis)
 end
 
@@ -75,13 +75,13 @@ See also [`hamiltonian_component`](@ref), [`effective_generator`](@ref).
 """
 function SQA.hamiltonian(
   expansion::FloquetExpansion{G,P,E}
-) where {G,P<:PeriodicGenerator{SQA.QAdd},E<:SQA.QAdd}
+) where {G,P<:PeriodicGenerator{<:SQA.QAdd},E<:SQA.QAdd}
   return effective_generator(expansion)
 end
 
 function SQA.hamiltonian(
   expansion::FloquetExpansion{G,P,E}
-) where {G,P<:PeriodicGenerator{SQA.SuperOperator},E<:SQA.SuperOperator}
+) where {G,P<:PeriodicGenerator{<:SQA.SuperOperator},E<:SQA.SuperOperator}
   return SQA.hamiltonian(SQA.Lindbladian(effective_generator(expansion)))
 end
 
@@ -96,12 +96,12 @@ See also [`hamiltonian`](@ref), [`effective_component`](@ref).
 """
 function hamiltonian_component(
   expansion::FloquetExpansion{G,P,E}, n::Int
-) where {G,P<:PeriodicGenerator{SQA.QAdd},E<:SQA.QAdd}
+) where {G,P<:PeriodicGenerator{<:SQA.QAdd},E<:SQA.QAdd}
   return effective_component(expansion, n)
 end
 
 function hamiltonian_component(
   expansion::FloquetExpansion{G,P,E}, n::Int
-) where {G,P<:PeriodicGenerator{SQA.SuperOperator},E<:SQA.SuperOperator}
+) where {G,P<:PeriodicGenerator{<:SQA.SuperOperator},E<:SQA.SuperOperator}
   return SQA.hamiltonian(SQA.Lindbladian(effective_component(expansion, n)))
 end
