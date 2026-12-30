@@ -149,7 +149,7 @@ end
     3,
   )
   @test_throws "integer powers of a parameter" floquet_expansion(
-    SQA.SuperOperator(lindbladian(H, sqrt(κ))), ω, t, GKSLNormalForm(), 3
+    lindbladian(H, sqrt(κ)), ω, t, GKSLNormalForm(), 3
   )
   @variables p[1:9]::Real
   crowded = sum(p[i] * (A' * A)^i for i in 1:9) + F * (A + A') * cos(ω * t)

@@ -70,12 +70,12 @@ function named_site(site::LoweredSite, names::Dict{Tuple{Int,Bool},Symbol})
   )
 end
 
-function SQALowering{T}(generator::PeriodicGenerator{<:SQA.SuperOperator}) where {T}
+function SQALowering{T}(generator::PeriodicGenerator{SQA.SuperOperator}) where {T}
   return SQALowering{T}(generator, Symbolics.Num[], T[])
 end
 
 function SQALowering{T}(
-  generator::PeriodicGenerator{<:SQA.SuperOperator},
+  generator::PeriodicGenerator{SQA.SuperOperator},
   parameters::Vector{Symbolics.Num},
   parameter_values::Vector{T},
 ) where {T}
@@ -228,7 +228,7 @@ function lower_liouvillian(lowering::SQALowering{T,R}, L::SQA.SuperOperator) whe
 end
 
 function lower_generator(
-  lowering::SQALowering{T,R}, generator::PeriodicGenerator{<:SQA.SuperOperator}
+  lowering::SQALowering{T,R}, generator::PeriodicGenerator{SQA.SuperOperator}
 ) where {T,R}
   return Dict{Int,AlgebraSuperoperator{T,R}}(
     k => lower_liouvillian(lowering, L) for (k, L) in generator.components
@@ -277,12 +277,12 @@ function lift_operator(lowering::SQALowering, X::AlgebraOperator)
 end
 
 function lift_operator(lowering::SQALowering, X::AlgebraOperator, coefficients)
-  terms = BuiltinQAdd[
+  terms = SQA.QAdd[
     lift_coefficient(coefficients, c) * prod(
       site_operator(lowering, s, monomial[site_slots(lowering.algebra, s)]...) for
       s in eachindex(lowering.sites);
-      init=one(BuiltinQAdd),
+      init=one(SQA.QAdd),
     ) for (monomial, c) in X.terms
   ]
-  return SQA.simplify(sum(terms; init=zero(BuiltinQAdd)))
+  return SQA.simplify(sum(terms; init=zero(SQA.QAdd)))
 end

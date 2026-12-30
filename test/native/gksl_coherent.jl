@@ -37,7 +37,7 @@ end
 @testset "GKSLNormalForm accepts zero Liouvillian input" begin
   for G in (
     PeriodicGenerator(Dict(0 => zero(SQA.SuperOperator)), ω),
-    PeriodicGenerator(Dict{Int,SQA.SuperOperator{SQA.BuiltinAlgebras}}(), ω),
+    PeriodicGenerator(Dict{Int,SQA.SuperOperator}(), ω),
   )
     for Alg in (HoriDeprit, BlochFeshbach), N in (1, 2, 3)
       native = floquet_expansion(G, Alg(GKSLNormalForm()), N)

@@ -7,8 +7,6 @@ const OUTPUT_MD_DIR = joinpath(@__DIR__, "src", "examples")
 
 examples = filter!(file -> file[(end - 2):end] == ".jl", readdir(EXAMPLES_IN; join=true))
 filter!(file -> !contains(file, "make_nb_examples"), examples)
-# Excluded until QuantumCumulants supports SecondQuantizedAlgebra 0.16.
-filter!(file -> !contains(file, "floquet_meanfield_comparison"), examples)
 
 if isempty(get(ENV, "CI", ""))
   # only needed when building docs locally; set automatically when built under CI

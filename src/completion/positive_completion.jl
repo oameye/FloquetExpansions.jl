@@ -1,51 +1,3 @@
-function retained_gksl_data(expansion::FloquetExpansion, basis::SQA.JumpBasis{A}) where {A}
-  components = getfield(expansion, :effective_components)
-  drive_frequency = getfield(expansion, :generator).wd
-  coherent = zero(SQA.QAdd{A})
-  matrices = KossakowskiMatrix[]
-  sizehint!(matrices, length(components))
-  for index in eachindex(components)
-    hamiltonian = SQA.hamiltonian(SQA.Lindbladian(components[index], basis))
-    matrix = SQA.kossakowski(components[index], basis)
-    coherent = coherent + reattach(hamiltonian, drive_frequency, index - 1)
-    push!(matrices, matrix)
-  end
-  return RetainedGKSLData(SQA.simplify(coherent), matrices)
-end
-
-function physical_kossakowski_series(matrices::Vector{KossakowskiMatrix}, wd::Symbolics.Num)
-  result = KossakowskiMatrix[]
-  sizehint!(result, length(matrices))
-  for index in eachindex(matrices)
-    matrix = matrices[index]
-    grade = index - 1
-    scale = if iszero(grade)
-      one(CompletionScalar)
-    else
-      completion_scalar(inverse_drive_power(wd, grade))
-    end
-    physical = completion_matrix_zeros(size(matrix, 1), size(matrix, 2))
-    for entry in eachindex(matrix)
-      physical[entry] = simplify_scalar(scale * matrix[entry])
-    end
-    push!(result, physical)
-  end
-  return result
-end
-
-function seed_completion_conditions!(conditions::CompletionConditions, ::NoProvenance)
-  return conditions
-end
-
-function seed_completion_conditions!(
-  conditions::CompletionConditions, provenance::MicroscopicProvenance
-)
-  for assumption in provenance.rate_assumptions
-    require_positivity!(conditions, assumption.rate)
-  end
-  return conditions
-end
-
 function with_completion(expansion::FloquetExpansion, completion::PositiveCompletion)
   return FloquetExpansion(
     getfield(expansion, :generator),
@@ -62,12 +14,12 @@ function finalize_positive_completion(
   expansion::FloquetExpansion,
   algorithm::CompletionAlgorithm,
   basis::JumpBasis,
-  retained::RetainedGKSLData{Q},
+  retained::RetainedGKSLData,
   completed_matrix::KossakowskiMatrix,
-  completed_channels::Vector{Pair{Q,CompletionScalar}},
+  completed_channels,
   conditions::CompletionConditions,
   factorization::CompletionFactorization,
-) where {Q<:SQA.QAdd}
+)
   LinearAlgebra.ishermitian(completed_matrix) || throw(
     ArgumentError(
       "completed $(nameof(typeof(algorithm))) Kossakowski matrix is not Hermitian"
@@ -77,9 +29,9 @@ function finalize_positive_completion(
   drive_frequency = getfield(expansion, :generator).wd
   retained_kossakowski = physical_kossakowski_series(retained.kossakowski, drive_frequency)
   coherent = retained.coherent
-  jump_operators = Q[first(channel) for channel in completed_channels]
-  jump_rates = CompletionScalar[last(channel) for channel in completed_channels]
-  lindbladian = SQA.liouvillian(coherent, jump_operators; rates=jump_rates)
+  lindbladian = SQA.liouvillian(
+    coherent, first.(completed_channels); rates=last.(completed_channels)
+  )
   generator = SQA.expand_completeness(SQA.SuperOperator(lindbladian))
 
   completion = PositiveCompletion(
@@ -88,8 +40,8 @@ function finalize_positive_completion(
     retained_kossakowski,
     completed_matrix,
     lindbladian,
-    simplify_scalar.(conditions.positivity),
-    simplify_scalar.(conditions.regularity),
+    condition_coefficients(conditions.positivity),
+    condition_coefficients(conditions.regularity),
     factorization,
     coherent,
     generator,
@@ -171,15 +123,15 @@ julia> cp = positive_completion(raw, Gram(), cartesian)
 FloquetExpansion{HoriDeprit{VanVleck}} of order 3
 
 julia> kossakowski(cp)
-3×3 Matrix{ExactScalars.ExactScalar}:
- (1//4)*γ                                 …  0
- (((1//4)*(E^2)*γ) / (ω^2) - (1//4)*γ)im     0
- 0                                           ((1//2)*(E^2)*γ) / (ω^2)
+3×3 Matrix{SecondQuantizedAlgebra.Coeff}:
+ (1//4)*γ                                  …  0
+ im*(((1//4)*(E^2)*γ) / (ω^2) - (1//4)*γ)     0
+ 0                                            ((1//2)*(E^2)*γ) / (ω^2)
 ```
 """
 function positive_completion(
   expansion::FloquetExpansion{G,P,E,Uncompleted,R}, algorithm::CompletionAlgorithm
-) where {G,P<:PeriodicGenerator{<:SQA.SuperOperator},E<:SQA.SuperOperator,R}
+) where {G,P<:PeriodicGenerator{SQA.SuperOperator},E<:SQA.SuperOperator,R}
   return positive_completion_impl(expansion, algorithm)
 end
 
@@ -187,13 +139,13 @@ function positive_completion(
   expansion::FloquetExpansion{G,P,E,Uncompleted,R},
   algorithm::CompletionAlgorithm,
   basis::JumpBasis,
-) where {G,P<:PeriodicGenerator{<:SQA.SuperOperator},E<:SQA.SuperOperator,R}
+) where {G,P<:PeriodicGenerator{SQA.SuperOperator},E<:SQA.SuperOperator,R}
   return positive_completion_impl(expansion, algorithm, basis)
 end
 
 function positive_completion(
   ::FloquetExpansion{G,P,E,Uncompleted,R}, ::CompletionAlgorithm
-) where {G,P<:PeriodicGenerator{<:SQA.QAdd},E<:SQA.QAdd,R}
+) where {G,P<:PeriodicGenerator{SQA.QAdd},E<:SQA.QAdd,R}
   return throw(
     ArgumentError("positive completion requires a Liouvillian Floquet expansion")
   )
@@ -201,7 +153,7 @@ end
 
 function positive_completion(
   ::FloquetExpansion{G,P,E,Uncompleted,R}, ::CompletionAlgorithm, ::JumpBasis
-) where {G,P<:PeriodicGenerator{<:SQA.QAdd},E<:SQA.QAdd,R}
+) where {G,P<:PeriodicGenerator{SQA.QAdd},E<:SQA.QAdd,R}
   return throw(
     ArgumentError("positive completion requires a Liouvillian Floquet expansion")
   )
