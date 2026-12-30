@@ -5,14 +5,16 @@ struct NonnegativeRateAssumption
   rate::SQA.CNum
 end
 
-struct MicroscopicProvenance <: FloquetProvenance
-  jump_operators::Vector{SQA.QAdd}
+struct MicroscopicProvenance{Q<:SQA.QAdd} <: FloquetProvenance
+  jump_operators::Vector{Q}
   jump_rates::Vector{SQA.CNum}
   rate_assumptions::Vector{NonnegativeRateAssumption}
-  basis_seeds::Vector{SQA.QAdd}
+  basis_seeds::Vector{Q}
 end
 
-function append_basis_seeds!(seeds::Vector{SQA.QAdd}, lowered::PeriodicGenerator{SQA.QAdd})
+function append_basis_seeds!(
+  seeds::Vector{Q}, lowered::PeriodicGenerator{Q}
+) where {Q<:SQA.QAdd}
   for harmonic in sort!(collect(keys(lowered)); by=label -> (abs(label), label))
     push!(seeds, lowered[harmonic])
   end
@@ -35,7 +37,7 @@ function validated_jump_rate(coefficient::SQA.CNum)
   return coefficient
 end
 
-function microscopic_jump(channel::SQA.Channel{SQA.QAdd})
+function microscopic_jump(channel::SQA.Channel{<:SQA.QAdd})
   isempty(SQA.scope(channel)) || throw(
     ArgumentError(
       "a channel summed over a symbolic index has no microscopic rate per site; " *
@@ -53,12 +55,12 @@ function microscopic_jump(channel::SQA.Channel{SQA.QAdd})
 end
 
 function microscopic_provenance(
-  L::SQA.Lindbladian{SQA.QAdd}, wd::Symbolics.Num, t::Symbolics.Num
-)
-  jump_operators = SQA.QAdd[]
+  L::SQA.Lindbladian{Q}, wd::Symbolics.Num, t::Symbolics.Num
+) where {Q<:SQA.QAdd}
+  jump_operators = Q[]
   jump_rates = SQA.CNum[]
   rate_assumptions = NonnegativeRateAssumption[]
-  basis_seeds = SQA.QAdd[]
+  basis_seeds = Q[]
 
   for (channel, rate) in SQA.channels(L)
     operator = microscopic_jump(channel)

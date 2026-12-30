@@ -96,8 +96,8 @@ end
 
 Base.show(io::IO, expansion::FloquetExpansion) = show(io, MIME"text/plain"(), expansion)
 
-generator_phase(::PeriodicGenerator{SQA.QAdd}) = -im
-generator_phase(::PeriodicGenerator{SQA.SuperOperator}) = 1
+generator_phase(::PeriodicGenerator{<:SQA.QAdd}) = -im
+generator_phase(::PeriodicGenerator{<:SQA.SuperOperator}) = 1
 
 function floquet_expansion_impl(
   generator::P, algorithm::A, order::Int, provenance::R
@@ -148,7 +148,7 @@ function floquet_expansion_impl(
   )
 end
 
-function require_hermitian_drive(generator::PeriodicGenerator{SQA.QAdd})
+function require_hermitian_drive(generator::PeriodicGenerator{<:SQA.QAdd})
   LinearAlgebra.ishermitian(generator) || throw(
     ArgumentError(
       "the drive is not Hermitian: it must satisfy H_{-m} = H_m' (eq:fourierH)"
@@ -253,7 +253,7 @@ function floquet_expansion(
 end
 
 function floquet_expansion(
-  L::SQA.Lindbladian{SQA.QAdd},
+  L::SQA.Lindbladian{<:SQA.QAdd},
   wd::Symbolics.Num,
   t::Symbolics.Num,
   spec::ExpansionSpec,

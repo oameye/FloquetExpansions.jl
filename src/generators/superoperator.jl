@@ -30,13 +30,13 @@ completeness relation applied, so a component is zero exactly when it is the zer
 
 See also [`PeriodicGenerator`](@ref), [`floquet_expansion`](@ref).
 """
-function harmonics(S::SQA.SuperOperator, w::Symbolics.Num, t::Symbolics.Num)
-  components = Dict{Int,SQA.SuperOperator}(
-    -n => SQA.expand_completeness(Sn) for (n, Sn) in SQA.harmonics(S, w, t)
+function harmonics(S::SQA.SuperOperator{A}, w::Symbolics.Num, t::Symbolics.Num) where {A}
+  components = Dict{Int,SQA.SuperOperator{A}}(
+    -n => SQA.expand_completeness(Sn) for (n, Sn) in ExactScalars.harmonics(S, w, t)
   )
-  return PeriodicGenerator(components, w)
+  return periodic_generator(components, w)
 end
 
-function harmonics(L::SQA.Lindbladian{SQA.QAdd}, w::Symbolics.Num, t::Symbolics.Num)
+function harmonics(L::SQA.Lindbladian{<:SQA.QAdd}, w::Symbolics.Num, t::Symbolics.Num)
   return harmonics(SQA.SuperOperator(L), w, t)
 end

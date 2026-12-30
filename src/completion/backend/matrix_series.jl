@@ -1,4 +1,4 @@
-const CompletionScalar = Complex{Symbolics.Num}
+const CompletionScalar = ExactScalars.ExactScalar
 const CompletionMatrix = Matrix{CompletionScalar}
 const ScalarSeries = Vector{CompletionScalar}
 const MatrixSeries = Vector{CompletionMatrix}
@@ -39,16 +39,11 @@ struct HermitianSeriesLDL
   diagonal::Vector{ScalarSeries}
 end
 
-completion_num(x::Symbolics.Num) = x
-completion_num(x::Real) = Symbolics.Num(x)
-
 completion_scalar(x::CompletionScalar) = x
-completion_scalar(x::Symbolics.Num) = complex(x, completion_num(0))
-completion_scalar(x::Real) = complex(completion_num(x), completion_num(0))
-completion_scalar(x::Complex) = complex(completion_num(real(x)), completion_num(imag(x)))
+completion_scalar(x) = convert(CompletionScalar, x)
 
-completion_zero() = completion_scalar(0)
-completion_one() = completion_scalar(1)
+completion_zero() = zero(CompletionScalar)
+completion_one() = one(CompletionScalar)
 
 function completion_matrix_zeros(m::Int, n::Int)
   m >= 0 || throw(ArgumentError("matrix row count must be nonnegative"))
@@ -66,38 +61,23 @@ function completion_identity(n::Int)
 end
 
 function simplify_scalar(z::CompletionScalar)
-  return complex(
-    completion_num(Symbolics.simplify(real(z))), completion_num(Symbolics.simplify(imag(z)))
-  )
+  iszero(z) && return z
+  return SQA.simplify(z)
 end
 
 function scalar_quotient(numerator::CompletionScalar, denominator::CompletionScalar)
-  product = numerator * conj(denominator)
-  norm = abs2(denominator)
-  return complex(real(product) / norm, imag(product) / norm)
+  return numerator / denominator
 end
 
 structurally_zero(x::Real) = iszero(x)
-
-function completion_symbolic_zero(x::Symbolics.Num)
-  simplified = Symbolics.simplify(x)
-  return isequal(simplified, completion_num(0))
-end
-
-structurally_zero(x::Symbolics.Num) = completion_symbolic_zero(x)
-
-function structurally_zero(z::CompletionScalar)
-  simplified = simplify_scalar(z)
-  return completion_symbolic_zero(real(simplified)) &&
-         completion_symbolic_zero(imag(simplified))
-end
+structurally_zero(z::CompletionScalar) = iszero(z) || iszero(SQA.simplify(z))
 
 function structurally_zero(A::CompletionMatrix)
   return all(structurally_zero, A)
 end
 
 function structurally_equal(a::CompletionScalar, b::CompletionScalar)
-  return structurally_zero(simplify_scalar(a - b))
+  return isequal(a, b) || structurally_zero(a - b)
 end
 
 function structurally_equal(A::CompletionMatrix, B::CompletionMatrix)
@@ -108,27 +88,39 @@ function structurally_equal(A::CompletionMatrix, B::CompletionMatrix)
   return true
 end
 
+function structurally_real(z::CompletionScalar)
+  return isreal(z) || structurally_equal(z, conj(z))
+end
+
 function hermitian_real(z::CompletionScalar)
+  isreal(z) && return z
   simplified = simplify_scalar(z)
-  completion_symbolic_zero(imag(simplified)) || throw(
+  isreal(simplified) && return simplified
+  structurally_equal(simplified, conj(simplified)) || throw(
     ArgumentError("Hermitian scalar must have structurally zero imaginary part; got `$z`")
   )
-  return complex(real(simplified), completion_num(0))
+  return simplify_scalar((simplified + conj(simplified)) / 2)
 end
 
-symbolic_truth(value::Bool) = value
-
-function symbolic_truth(value::Symbolics.Num)
-  simplified = Symbolics.simplify(value)
-  return Symbolics.value(simplified) === true
-end
-
-function symbolically_positive(value::Symbolics.Num)
-  return symbolic_truth(value > 0)
-end
-
-function symbolically_negative(value::Symbolics.Num)
-  return symbolic_truth(value < 0)
+function constant_real_sign(z::CompletionScalar)
+  iszero(z) && return 0
+  isempty(ExactScalars.variables(z)) && structurally_real(z) || return 0
+  if SQA.has_coefficient_terms(z)
+    terms = SQA.coefficient_terms(z)
+    if length(terms) == 1 && isempty(only(terms).powers)
+      value = real(only(terms).scalar)
+      return value > 0 ? 1 : (value < 0 ? -1 : 0)
+    end
+  end
+  value = real(ExactScalars.evaluate(ComplexF64, z))
+  if isfinite(value) && abs(value) > 1.0e-12
+    return value > 0 ? 1 : -1
+  end
+  big_value = real(ExactScalars.evaluate(Complex{BigFloat}, z))
+  if isfinite(big_value) && !iszero(big_value)
+    return big_value > 0 ? 1 : -1
+  end
+  return 0
 end
 
 function condition_contains(conditions::Vector{CompletionScalar}, x::CompletionScalar)
@@ -154,58 +146,60 @@ end
 
 function structurally_nonzero(x::CompletionScalar, conditions::CompletionConditions)
   simplified = simplify_scalar(x)
-  structurally_zero(simplified) && return false
-  real_part = real(simplified)
-  imag_part = imag(simplified)
-  if symbolically_positive(real_part) ||
-    symbolically_negative(real_part) ||
-    symbolically_positive(imag_part) ||
-    symbolically_negative(imag_part)
+  iszero(simplified) && return false
+  isempty(ExactScalars.variables(simplified)) && return true
+  if constant_real_sign(real(simplified)) != 0 || constant_real_sign(imag(simplified)) != 0
     return true
   end
   return condition_contains(conditions.regularity, simplified)
 end
 
-function nonnegative_factor(factor, conditions::CompletionConditions)
-  value = Symbolics.unwrap(factor)
-  for p in conditions.positivity
-    structurally_equal(completion_scalar(Symbolics.Num(value)), p) && return true
+function nonnegative_power_factor(
+  base::CompletionScalar, exponent::Rational{Int}, conditions::CompletionConditions
+)
+  isone(denominator(exponent)) || return false
+  power = Int(numerator(exponent))
+  iseven(power) && return structurally_real(base)
+  return power > 0 &&
+         (constant_real_sign(base) > 0 || condition_contains(conditions.positivity, base))
+end
+
+function nonpositive_coefficient_term(
+  term::SQA.CoefficientTerm, conditions::CompletionConditions
+)
+  iszero(imag(term.scalar)) && real(term.scalar) < 0 || return false
+  for (variable, exponent) in term.powers
+    nonnegative_power_factor(completion_scalar(variable), exponent, conditions) ||
+      return false
   end
-  Symbolics.iscall(value) && Symbolics.operation(value) === (^) || return false
-  base, exponent = Symbolics.arguments(value)
-  power = Symbolics.unwrap_const(exponent)
-  power isa Int || return false
-  iseven(power) && return completion_symbolic_zero(imag(Symbolics.Num(base)))
-  return power > 0 && any(
-    p -> structurally_equal(completion_scalar(Symbolics.Num(base)), p),
-    conditions.positivity,
-  )
+  return true
 end
 
 """
-Decide whether `x` is provably nonpositive: a negative rational coefficient times factors that
-are even powers of real symbols or quantities already asserted nonnegative. Conservative:
-any other form returns `false`.
+Decide whether `x` is provably nonpositive: a negative real constant times factors that are
+even powers of real symbols or quantities already asserted nonnegative (or a sum / quotient
+of such terms with a provably nonnegative denominator). Conservative: any other form returns
+`false`.
 """
 function structurally_nonpositive_product(
-  x::Symbolics.Num, conditions::CompletionConditions
+  x::CompletionScalar, conditions::CompletionConditions
 )
-  node = Symbolics.unwrap(Symbolics.simplify(x))
-  factors = if Symbolics.iscall(node) && Symbolics.operation(node) === (*)
-    Symbolics.arguments(node)
-  else
-    [node]
+  simplified = simplify_scalar(x)
+  iszero(simplified) && return false
+  if SQA.has_coefficient_terms(simplified)
+    terms = SQA.coefficient_terms(simplified)
+    isempty(terms) && return false
+    return all(term -> nonpositive_coefficient_term(term, conditions), terms)
   end
-  constants = Rational{Int}[]
-  for factor in factors
-    value = Symbolics.unwrap_const(factor)
-    if value isa Union{Int,Rational{Int}}
-      push!(constants, value)
-    elseif !nonnegative_factor(factor, conditions)
-      return false
+  factors = ExactScalars.denominator_factors(simplified)
+  if !isempty(factors)
+    for (factor, multiplicity) in factors
+      nonnegative_power_factor(factor, Rational{Int}(multiplicity), conditions) ||
+        return false
     end
+    return structurally_nonpositive_product(numerator(simplified), conditions)
   end
-  return length(constants) == 1 && only(constants) < 0
+  return false
 end
 
 function condition_sign(
@@ -228,14 +222,14 @@ function structural_sign(x::CompletionScalar, conditions::CompletionConditions)
   real_x = hermitian_real(x)
   structurally_zero(real_x) && return SIGN_ZERO
 
-  real_value = real(real_x)
-  symbolically_positive(real_value) && return SIGN_POSITIVE
-  symbolically_negative(real_value) && return SIGN_NEGATIVE
+  const_sign = constant_real_sign(real_x)
+  const_sign > 0 && return SIGN_POSITIVE
+  const_sign < 0 && return SIGN_NEGATIVE
 
   asserted = asserted_condition_sign(real_x, conditions)
   asserted == SIGN_UNKNOWN || return asserted
 
-  structurally_nonpositive_product(real_value, conditions) && return SIGN_NONPOSITIVE
+  structurally_nonpositive_product(real_x, conditions) && return SIGN_NONPOSITIVE
 
   return SIGN_UNKNOWN
 end
@@ -452,7 +446,7 @@ function scalar_series_sqrt(a::ScalarSeries, N::Int, conditions::CompletionCondi
   end
 
   result = fill(completion_zero(), N + 1)
-  result[1] = completion_scalar(sqrt(real(a0)))
+  result[1] = sqrt(a0)
   for n in 1:N
     numerator = scalar_coefficient(real_series, n)
     for k in 1:(n - 1)

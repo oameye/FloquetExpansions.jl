@@ -1,6 +1,7 @@
 module FloquetExpansions
 
 using Reexport: @reexport
+using ExactScalars: ExactScalars, expim, exponential_form, trigonometric_form
 using ExactSpectrahedra:
   ExactSpectrahedra,
   FarkasCertificate,
@@ -52,7 +53,6 @@ using SecondQuantizedAlgebra: SecondQuantizedAlgebra
 @reexport using SecondQuantizedAlgebra
 const SQA = SecondQuantizedAlgebra
 
-using SecondQuantizedAlgebra: expim, exponential_form, trigonometric_form
 export expim, exponential_form, trigonometric_form
 using SecondQuantizedAlgebra: channels, hamiltonian
 
@@ -95,7 +95,6 @@ include("kraus/period_map.jl")
 include("completion/types.jl")
 include("completion/backend/matrix_series.jl")
 include("completion/backend/linear_algebra.jl")
-include("completion/backend/conversion.jl")
 include("completion/basis_discovery.jl")
 include("completion/accessors.jl")
 include("completion/gram/factorization.jl")
