@@ -43,6 +43,16 @@ function driven_dissipative_qubit()
   return L, ω, t
 end
 
+function lossy_kerr_oscillator()
+  space = FockSpace(:lossy_kerr_benchmark)
+  a = Destroy(space, :a)
+  @variables ω::Real t::Real
+
+  H = (1 // 2) * a' * a + (3 // 10) * a' * a * a' * a + (2 // 5) * (a + a') * cos(ω * t)
+  L = hamiltonian_action(H) + (4 // 5) * dissipator(a)
+  return L, ω, t
+end
+
 function gram_completion_workload()
   space = FockSpace(:completion_benchmark)
   a = Destroy(space, :a)
@@ -124,6 +134,45 @@ function benchmark_expansion_algorithms!(suite)
     )
     suite["Expansion Algorithm"]["Driven dissipative qubit"]["$name order $order"] = @benchmarkable floquet_expansion(
       $open_qubit, $open_ω, $open_t, $algorithm, $order
+    )
+  end
+  return nothing
+end
+
+function benchmark_gksl_normal_form!(suite)
+  qubit, qubit_ω, qubit_t = driven_dissipative_qubit()
+  kerr, kerr_ω, kerr_t = lossy_kerr_oscillator()
+  algorithms = (
+    ("Hori-Deprit", HoriDeprit(GKSLNormalForm())),
+    ("Bloch-Feshbach", BlochFeshbach(GKSLNormalForm())),
+  )
+
+  for (name, algorithm) in algorithms
+    for order in (3, 4)
+      suite["GKSL Normal Form"]["Driven dissipative qubit"]["$name order $order"] = @benchmarkable floquet_expansion(
+        $qubit, $qubit_ω, $qubit_t, $algorithm, $order
+      )
+    end
+    for order in (3, 5)
+      suite["GKSL Normal Form"]["Lossy Kerr oscillator"]["$name order $order"] = @benchmarkable floquet_expansion(
+        $kerr, $kerr_ω, $kerr_t, $algorithm, $order
+      )
+    end
+  end
+  return nothing
+end
+
+function benchmark_period_map!(suite)
+  qubit = period_map(driven_dissipative_qubit()...)
+  kerr = period_map(lossy_kerr_oscillator()...)
+  algorithms = (("Hori-Deprit", HoriDeprit()), ("Bloch-Feshbach", BlochFeshbach()))
+
+  for (name, algorithm) in algorithms, order in (2, 3)
+    suite["Period Map"]["Driven dissipative qubit"]["$name order $order"] = @benchmarkable floquet_expansion(
+      $qubit, $algorithm, $order
+    )
+    suite["Period Map"]["Lossy Kerr oscillator"]["$name order $order"] = @benchmarkable floquet_expansion(
+      $kerr, $algorithm, $order
     )
   end
   return nothing
