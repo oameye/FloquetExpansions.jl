@@ -12,6 +12,7 @@ pages = [
   "Theory" => [
     "Floquet theory" => "theory/floquet_theory.md",
     "High-frequency expansion" => "theory/high_frequency_expansion.md",
+    "Validity and truncation" => "theory/validity.md",
     "Bloch/Feshbach projection" => "theory/bloch_feshbach.md",
     "Floquet gauges" => "theory/floquet_gauges.md",
     "CP-preserving completion" => "theory/cp_completion.md",
@@ -20,6 +21,7 @@ pages = [
   ],
   "Literature" => "literature.md",
   "Examples" => [
+    "Choosing the order" => "examples/order_scan.md",
     "Floquet gauges on a driven qubit" => "examples/floquet_gauges.md",
     "Reducing a driven three-level Λ system" => "examples/normal_forms_and_subspaces.md",
     "Driven oscillators: Birkhoff and Rahav" => "examples/driven_oscillator_gauges.md",

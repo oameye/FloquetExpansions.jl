@@ -60,7 +60,7 @@ Expand
 =\sum_{n\ge0}\omega^{-n}\mathcal{G}_{\mathrm{eff}}^{(n)}.
 ~~~
 
-The expansion is formal and asymptotic. It is useful when the off-resonant Fourier sectors are
+The expansion is formal and asymptotic; see [Validity and truncation](@ref validity-theory). It is useful when the off-resonant Fourier sectors are
 separated by frequency-scale gaps; near resonance, first move to a suitable rotating frame.
 Resonance-adapted Floquet perturbation and Floquet Schrieffer--Wolff constructions provide
 alternative treatments when this separation is not available
