@@ -144,3 +144,8 @@ dissipators. For a jump operator that rotates with the drive, such as
 ``L(t)=\sigma_z+\cos(\omega_dt)\sigma_y+\sin(\omega_dt)\sigma_x``, the van Vleck generator contains
 the Hamiltonian shift ``-\tfrac{5\gamma^2}{4\omega_d}\sigma_z`` from the commutator of two
 dissipator harmonics. In the period map the same term arises from ordinary two-jump amplitudes.
+
+This term is part of the expansion because the rate is a fixed parameter of the Lindblad equation. If the
+rate was itself derived to second order in a weak system--bath coupling, a term proportional to
+``\gamma^2/\omega_d`` is of fourth order in that coupling. The derivation of the rate already dropped
+other terms of fourth order, so this one alone is not a complete fourth-order prediction.
