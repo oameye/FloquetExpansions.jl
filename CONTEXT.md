@@ -86,6 +86,18 @@ The Lie-transform expansion algorithm, which solves for the micromotion generato
 **Bloch/Feshbach algorithm**:
 The wave-operator expansion algorithm, which solves the Bloch equation for a periodic wave operator and a Bloch effective generator, then normalizes both to the gauge's micromotion and effective generator.
 
+**Model space**:
+The zero Fourier sector, onto which ``P`` projects, retained when the driven problem is reduced to a time-independent one. Its complement, projected onto by ``\bar P = 1 - P``, holds the nonzero harmonics.
+_Avoid_: writing ``Q`` for the complement, which is the quasienergy operator or the no-jump generator; confusing ``P`` with the state-space projector of the block-diagonal gauge.
+
+**Floquet homological operator**:
+The derivative ``\partial_\tau`` with ``τ = ωt``, inverted on zero-average quantities by ``(\partial_\tau^{-1}X)_m = (i/m) X_m``. Its inverse eliminates the nonzero harmonics, and every expansion algorithm applies it.
+_Avoid_: calling it the homological operator without qualification where the static one is also in play.
+
+**Static homological operator**:
+The map ``S \mapsto [\mathcal L_0, S]`` acting on the static gauge inside the model space, read on the dark Kossakowski quotient as ``Φ_n``. The GKSL normal form solves the dark equation ``Δ_n + Φ_n(S_n) = P_n`` with it, after the Floquet homological operator has removed the harmonics of that order.
+_Avoid_: calling its solution a Bloch/Feshbach projection, or reading its small denominators as drive resonances.
+
 **Wave operator**:
 A periodic map with unit period average that carries solutions of a constant generator into solutions of the driven dynamics.
 
@@ -131,14 +143,15 @@ A time-independent GKSL generator ``\mathcal L`` with ``Φ_T = e^{T\mathcal L}``
 _Avoid_: assuming every period map has one, or identifying it with a van Vleck or GKSL normal-form effective generator.
 
 **Period-map expansion**:
-The Floquet expansion of a period map in powers of ``1/ω``, returned by `floquet_expansion` on a `PeriodMap` as a `PeriodMapExpansion`. It is a superoperator built from squared jump amplitudes, completely positive at every drive frequency and trace preserving through the retained order. Its gauge fixes the Floquet frame of the no-jump evolution; only the van Vleck gauge is accepted.
+The Floquet expansion of a period map in powers of ``1/ω``, returned by `floquet_expansion` on a `PeriodMap` as a `PeriodMapExpansion`. It is a superoperator built from squared jump amplitudes, completely positive at every drive frequency and trace preserving through the retained order. Its gauge fixes the Floquet frame of the no-jump evolution and does not change the result; every ``(L, f)`` gauge with ``t_0 = 0`` is accepted.
 _Avoid_: calling the expansion the exact period map, or assuming it is exactly trace preserving.
 
 **Jump amplitude**:
 The operator-valued amplitude of one quantum-jump record of the period, ``U₀(T, t_q) L_{a_q}(t_q) ⋯ L_{a_1}(t_1) U₀(t_1, 0)``, with ``U₀`` the no-jump propagator. A record with ``q`` jumps enters the period map at order ``ω^{-q}`` or beyond. The retained amplitudes, as functions of the fractional jump times, are the continuous Kraus operators returned by `jump_amplitudes`.
+_Avoid_: using it for a graded native channel, which parameterizes a generator rather than a map.
 
 **No-jump generator**:
-The non-Hermitian generator ``Q = -iH - ½ Σ_a γ_a L_a† L_a`` of the evolution between jumps. Its van Vleck expansion is the Floquet frame of the period-map expansion.
+The non-Hermitian generator ``Q = -iH - ½ Σ_a γ_a L_a† L_a`` of the evolution between jumps. Its expansion is the Floquet frame of the period-map expansion.
 
 **Trace defect**:
 ``Φ†(1) - 1`` of a period-map expansion ``Φ``. It vanishes through the retained order, and ``ρ ↦ Φ(SρS)`` with ``S = (1 + D)^{-1/2}`` is exactly trace preserving wherever ``1 + D`` is positive definite.
@@ -167,6 +180,10 @@ A perturbative spectral/HCM positive completion that follows decay-rate branches
 **Gram factor**:
 A matrix ``B`` satisfying ``d = BB†`` for a positive Kossakowski form. Right-unitary/isometric rotations of its columns are jump-channel gauge transformations and leave ``d`` unchanged.
 
+**Channel freedom**:
+The unitary mixing of the jump operators of a Lindblad generator, or of the Kraus operators of a map, that leaves the generator or map unchanged. It is separate from the gauge, which changes the effective generator together with the micromotion, and from the static gauge ``S_n`` of the GKSL normal form.
+_Avoid_: calling it a gauge without saying which channels it mixes.
+
 **Active dissipative sector**:
 The nondegenerate quotient of the leading dissipative Hermitian form after removing its radical. It contains channels already open at the current perturbative grade.
 
@@ -177,7 +194,7 @@ The radical of the current leading dissipative Hermitian form. Its directions ha
 For a reduced block form ``d = [A X; X† C]`` with active ``A``, the induced dark-sector Hermitian form ``Σ = C - X†A⁻¹X``. It determines whether dark directions open, remain unresolved beyond truncation, or obstruct a positive continuation.
 
 **Graded native channel**:
-A jump amplitude of the GKSL normal form, ``R_α(ε) = ε^{ν_α} Σ_k ε^k R_{α,k}`` with onset grade ``ν_α = n/2`` for a channel whose rate first appears at generator order ``n``. Its coefficients are state of the BF/HD recurrence, not the output of positive completion. A channel is active, and spans the bright space, from the order after its birth.
+A graded jump amplitude of the GKSL normal form, ``R_α(ε) = ε^{ν_α} Σ_k ε^k R_{α,k}`` with onset grade ``ν_α = n/2`` for a channel whose rate first appears at generator order ``n``. Its coefficients are state of the BF/HD recurrence, not the output of positive completion. A channel is active, and spans the bright space, from the order after its birth.
 
 **Dissipative onset filtration**:
 The nested sequence of dark sectors exposed by recursively resolving Feshbach residuals. Its successive quotients collect channels that open at successive perturbative orders and replace perturbative eigenvalue branches as the general algebraic organizing structure.
